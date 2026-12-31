@@ -104,8 +104,11 @@ export default defineConfig({
   // compile contention is one worker, not a different server -- see the
   // `workers` setting above.
   webServer: {
-    command: process.env.CI ? "npm run build && npm run start" : "npm run dev",
-    url: "http://localhost:3000",
+    // Loopback only (-H): with E2E_TEST_LOGIN on, the server must not be
+    // reachable from other machines on the network. Next listens on every
+    // interface by default.
+    command: process.env.CI ? "npm run build && npm run start -- -H 127.0.0.1" : "npm run dev -- -H 127.0.0.1",
+    url: "http://127.0.0.1:3000",
     reuseExistingServer: false,
     timeout: 180_000,
     // Next.js's own env loading does not overwrite variables already
