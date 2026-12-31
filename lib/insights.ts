@@ -2,7 +2,8 @@ import type { CycleFinancials } from "@/lib/cycle-financials";
 import { formatCurrency, formatFriendlyDate, formatShortDate } from "@/lib/format";
 import type { LocaleValue } from "@/lib/i18n/locale";
 import { addDays, nearestMonthlyDueDate, nowInPanama } from "@/lib/pay-date";
-import { calendarDaysBetween, cycleEnd, type BudgetFrequency } from "@/lib/quincena-pace";
+import { calendarDaysBetween, type BudgetFrequency } from "@/lib/quincena-pace";
+import type { CycleTimeline, PaySchedule } from "@/lib/payday-schedule";
 import { summarizeRecurringExpenses, type CategoryWithRecurringExpenses } from "@/lib/recurring-expenses";
 import type { GoalWithProgress } from "@/lib/goals";
 import { computeGoalProjection } from "@/lib/goal-projection";
@@ -160,8 +161,10 @@ function withPrompt(path: string, prompt: InsightPrompt, query?: Record<string, 
 
 export interface InsightExtras {
   cycleId: string;
-  /** periodEnd is only set once a cycle closes; an open cycle's end is derived from periodStart. */
-  cycle: { periodStart: Date; periodEnd: Date | null };
+  /** The cycle's dates (lib/payday-schedule.ts's cycleTimeline). Its kind decides how exact the wording can be. */
+  timeline: CycleTimeline;
+  /** For goal projections; null for a monthly budget. */
+  schedule: PaySchedule | null;
   /** This cycle's recurring expenses, e.g. from getRecurringExpensesForCycle. */
   recurringExpenseCategories: CategoryWithRecurringExpenses[];
   goals: GoalWithProgress[];
@@ -206,7 +209,7 @@ export function generateInsights(
     now,
     t: extras.t,
     locale: extras.locale ?? "en",
-    phase: cyclePhase(extras.cycle, extras.budgetFrequency, now),
+    phase: cyclePhase(extras.timeline, now),
   };
 
   const candidates = [
@@ -298,10 +301,9 @@ function withoutOneTime(f: CycleFinancials, oneTimeIds: Set<string>): CycleFinan
   return { ...f, categoryTotals, topCategories: categoryTotals.slice(0, 6) };
 }
 
-function cyclePhase(cycle: { periodStart: Date; periodEnd: Date | null }, budgetFrequency: BudgetFrequency, now: Date): CyclePhase {
-  const resolvedCycleEnd = cycle.periodEnd ?? cycleEnd(cycle.periodStart, budgetFrequency);
-  const totalDays = calendarDaysBetween(cycle.periodStart, resolvedCycleEnd) + 1;
-  const elapsedDays = Math.min(Math.max(calendarDaysBetween(cycle.periodStart, now) + 1, 1), totalDays);
+function cyclePhase(timeline: CycleTimeline, now: Date): CyclePhase {
+  const totalDays = calendarDaysBetween(timeline.start, timeline.end) + 1;
+  const elapsedDays = Math.min(Math.max(calendarDaysBetween(timeline.start, now) + 1, 1), totalDays);
   const daysRemaining = Math.max(totalDays - elapsedDays, 0);
   return { totalDays, elapsedDays, daysRemaining, percentElapsed: elapsedDays / totalDays };
 }
@@ -507,7 +509,13 @@ function paceCandidates(ctx: RuleContext): Candidate[] {
         rule: "pace",
         key: `over-budget:${extras.cycleId}`,
         fingerprint: Math.ceil(-safeToSpend).toString(),
-        text: t.overBudget(formatCurrency(-safeToSpend), phase.daysRemaining),
+        // No payday known yet: never state an exact day count or date.
+        text:
+          extras.timeline.kind === "none"
+            ? t.overBudgetNoDays(formatCurrency(-safeToSpend))
+            : extras.timeline.kind === "estimated"
+              ? t.overBudgetApprox(formatCurrency(-safeToSpend), phase.daysRemaining)
+              : t.overBudget(formatCurrency(-safeToSpend), phase.daysRemaining),
         priority: PRIORITY.OVER_BUDGET,
         href: "/transactions/breakdown",
         severity: "critical",
@@ -519,7 +527,8 @@ function paceCandidates(ctx: RuleContext): Candidate[] {
     .filter((tx) => tx.type === "EXPENSE" && tx.recurringExpenseId === null)
     .reduce((sum, tx) => sum + tx.amount, 0);
   const dailyRate = dayToDaySpent / phase.elapsedDays;
-  if (phase.elapsedDays >= PACE_MIN_ELAPSED_DAYS && dailyRate > 0) {
+  // A first cycle has no payday to run out before.
+  if (extras.timeline.kind !== "none" && phase.elapsedDays >= PACE_MIN_ELAPSED_DAYS && dailyRate > 0) {
     const daysUntilExhausted = Math.floor(safeToSpend / dailyRate);
     if (daysUntilExhausted < phase.daysRemaining) {
       const runOutDate = addDays(now, daysUntilExhausted);
@@ -528,7 +537,10 @@ function paceCandidates(ctx: RuleContext): Candidate[] {
           rule: "pace",
           key: `run-out:${extras.cycleId}`,
           fingerprint: runOutDate.toISOString().slice(0, 10),
-          text: t.runOutOfCash(formatFriendlyDate(runOutDate, locale), phase.daysRemaining - daysUntilExhausted),
+          text:
+            extras.timeline.kind === "estimated"
+              ? t.runOutOfCashApprox(daysUntilExhausted)
+              : t.runOutOfCash(formatFriendlyDate(runOutDate, locale), phase.daysRemaining - daysUntilExhausted),
           priority: PRIORITY.PACE_WARNING,
           href: "/transactions/breakdown",
           severity: "critical",
@@ -571,6 +583,7 @@ function savingsGoalCandidates(ctx: RuleContext): Candidate[] {
       currentCycleRecurringAmount: goal.currentCycleRecurringAmount,
       now,
       frequency: extras.budgetFrequency,
+      schedule: extras.schedule,
     });
     if (projection.isComplete) continue;
 
@@ -608,7 +621,10 @@ function goalContributionCandidates(ctx: RuleContext): Candidate[] {
       rule: "goal-behind",
       key: `goal-behind:${extras.cycleId}:${goal.categoryId}`,
       fingerprint: actual.toFixed(2),
-      text: t.goalContributionBehind(extras.vocab, formatCurrency(planned), formatCurrency(actual), goal.name, phase.daysRemaining),
+      text:
+        extras.timeline.kind === "none" || extras.timeline.kind === "estimated"
+          ? t.goalContributionBehindNoDays(extras.vocab, formatCurrency(planned), formatCurrency(actual), goal.name)
+          : t.goalContributionBehind(extras.vocab, formatCurrency(planned), formatCurrency(actual), goal.name, phase.daysRemaining),
       priority: PRIORITY.GOAL_CONTRIBUTION,
       href: "/plan",
       shortfall: planned - actual,

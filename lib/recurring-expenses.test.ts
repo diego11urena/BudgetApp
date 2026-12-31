@@ -177,13 +177,13 @@ describe.skipIf(!process.env.DATABASE_URL)("getRecurringExpensesForCycle", () =>
 
   it("counts undated items and items dated inside the cycle, and leaves ones dated outside it out of every total", async () => {
     const category = await makeExpenseCategory("Subscriptions");
-    // QUINCENAL cycle starting Aug 3 runs to ~Aug 17.
+    // A first QUINCENAL cycle from Aug 3 (no payday learned yet) holds bills through day 18, Aug 20.
     const cycle = await makeCycle(new Date(2026, 7, 3));
     await makeRecurringExpenseWithSnapshot(category.id, cycle.id, "Netflix", 15.99, 10); // inside
     await makeRecurringExpenseWithSnapshot(category.id, cycle.id, "Panapass", 20); // undated
     await makeRecurringExpenseWithSnapshot(category.id, cycle.id, "Car tax", 60, 25); // outside
 
-    const categories = await getRecurringExpensesForCycle(userId, cycle.id, { computeSuggestions: false });
+    const categories = await getRecurringExpensesForCycle(userId, cycle.id, { computeSuggestions: false, now: new Date(2026, 7, 5) });
     const byName = Object.fromEntries(categories[0].expenses.map((e) => [e.name, e.chargedThisCycle]));
     expect(byName).toEqual({ Netflix: true, Panapass: true, "Car tax": false });
 
@@ -194,11 +194,26 @@ describe.skipIf(!process.env.DATABASE_URL)("getRecurringExpensesForCycle", () =>
     expect(categories[0].budgetTotal).toBeCloseTo(35.99);
   });
 
+  it("holds back bills through the day before the learned next payday (10/25)", async () => {
+    const category = await makeExpenseCategory("Bills");
+    const panama = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d, 5));
+    // Sign-up, then "I just got paid" on Dec 24, 2026 and Jan 8, 2027: 10/25 learned.
+    await prisma.budgetCycle.create({ data: { userId, label: "a", periodStart: panama(2026, 12, 3), periodEnd: panama(2026, 12, 24), status: "CLOSED" } });
+    await prisma.budgetCycle.create({ data: { userId, label: "b", periodStart: panama(2026, 12, 24), periodEnd: panama(2027, 1, 8), status: "CLOSED" } });
+    const cycle = await makeCycle(panama(2027, 1, 8));
+    for (const [name, day] of [["Phone", 23], ["Water", 24], ["Rent", 25]] as const) {
+      await makeRecurringExpenseWithSnapshot(category.id, cycle.id, name, 10, day);
+    }
+    const categories = await getRecurringExpensesForCycle(userId, cycle.id, { computeSuggestions: false, now: panama(2027, 1, 8) });
+    const byName = Object.fromEntries(categories[0].expenses.map((e) => [e.name, e.chargedThisCycle]));
+    expect(byName).toEqual({ Phone: true, Water: true, Rent: false });
+  });
+
   it("moves an item dated outside the cycle into the cycle that contains its date", async () => {
     const category = await makeExpenseCategory("Taxes");
     // One open cycle per user, so the earlier one is closed.
     const first = await prisma.budgetCycle.create({
-      data: { userId, label: "test", periodStart: new Date(2026, 7, 3), status: "CLOSED" },
+      data: { userId, label: "test", periodStart: new Date(2026, 7, 3), periodEnd: new Date(2026, 7, 18), status: "CLOSED" },
     });
     const second = await makeCycle(new Date(2026, 7, 18));
     const carTax = await makeRecurringExpenseWithSnapshot(category.id, first.id, "Car tax", 60, 25);
@@ -206,8 +221,9 @@ describe.skipIf(!process.env.DATABASE_URL)("getRecurringExpensesForCycle", () =>
       data: { cycleId: second.id, recurringExpenseId: carTax.id, targetAmount: 60 },
     });
 
-    const inFirst = await getRecurringExpensesForCycle(userId, first.id, { computeSuggestions: false });
-    const inSecond = await getRecurringExpensesForCycle(userId, second.id, { computeSuggestions: false });
+    const now = new Date(2026, 7, 20);
+    const inFirst = await getRecurringExpensesForCycle(userId, first.id, { computeSuggestions: false, now });
+    const inSecond = await getRecurringExpensesForCycle(userId, second.id, { computeSuggestions: false, now });
     expect(inFirst[0].expenses[0].chargedThisCycle).toBe(false);
     expect(inSecond[0].expenses[0].chargedThisCycle).toBe(true);
     expect(summarizeRecurringExpenses(inSecond).pendingAmount).toBeCloseTo(60);

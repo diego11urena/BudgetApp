@@ -24,7 +24,10 @@ import {
 } from "@/lib/breakdown-v2";
 import { getRecurringExpensesForCycle } from "@/lib/recurring-expenses";
 import { summarizeRecurringFulfillment } from "@/lib/recurring-fulfillment";
-import { calendarDaysBetween, cycleEnd as resolveCycleEnd } from "@/lib/quincena-pace";
+import { calendarDaysBetween } from "@/lib/quincena-pace";
+import { cycleTimeline } from "@/lib/payday-schedule";
+import { getUserPaySchedule } from "@/lib/pay-schedule";
+import { nowInPanama } from "@/lib/pay-date";
 import { formatCycleLabel } from "@/lib/pay-date";
 import { formatCycleRangeLabel } from "@/lib/format";
 import BreakdownScreenNew from "./_components/BreakdownScreenNew";
@@ -75,7 +78,7 @@ export default async function BreakdownPage({
   }
   const state: "LIVE" | "CLOSED" = cycleIdParam ? "CLOSED" : "LIVE";
 
-  const [budgetFrequency, financials, closedCycles, recurringExpenseCategories] = await Promise.all([
+  const [budgetFrequency, financials, closedCycles, recurringExpenseCategories, schedule] = await Promise.all([
     getUserBudgetFrequency(userId),
     getCycleFinancials(cycle.id),
     getClosedCycles(userId, HISTORY_DEPTH),
@@ -83,11 +86,13 @@ export default async function BreakdownPage({
     // (see summarizeRecurringFulfillment), never the match-suggestion machinery
     // Plan's own picker UI needs.
     getRecurringExpensesForCycle(userId, cycle.id, { computeSuggestions: false }),
+    getUserPaySchedule(userId),
   ]);
 
-  // A closed cycle has a real periodEnd; an open one is still calendar-derived
-  // (same fallback computeCyclePace itself uses).
-  const periodEnd = cycle.periodEnd ?? resolveCycleEnd(cycle.periodStart, budgetFrequency);
+  // A closed cycle has a real periodEnd; an open one ends the day before
+  // its expected payday (lib/payday-schedule.ts).
+  const timeline = cycleTimeline(cycle, budgetFrequency, schedule, nowInPanama());
+  const periodEnd = timeline.end;
   const totalDays = calendarDaysBetween(cycle.periodStart, periodEnd) + 1;
   // A closed cycle is always "day totalDays of totalDays"; a live one is
   // clamped into range so an overdue cycle (past its calendar end, not yet
@@ -193,7 +198,7 @@ export default async function BreakdownPage({
     comparisonAverage = computeSameDayIndexAverage(history, totalDays);
   }
 
-  const dateRangeLabel = formatCycleRangeLabel(cycle.periodStart, periodEnd, locale);
+  const dateRangeLabel = formatCycleRangeLabel(cycle.periodStart, timeline.hasExactEnd ? periodEnd : null, locale);
 
   return (
     <BreakdownScreenNew

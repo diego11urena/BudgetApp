@@ -1,6 +1,8 @@
 import { Check } from "lucide-react";
+import Link from "next/link";
 import { formatCurrency, formatFriendlyDate } from "@/lib/format";
-import { computeCyclePace, cycleLengthDays, type BudgetFrequency } from "@/lib/quincena-pace";
+import { calendarDaysBetween, type BudgetFrequency } from "@/lib/quincena-pace";
+import { cyclePace, type CycleTimeline } from "@/lib/payday-schedule";
 import { HeroCardActions } from "./HeroCardActions";
 import { formatCycleLabel } from "@/lib/pay-date";
 import { emphasizeAmounts } from "@/lib/emphasize-amounts";
@@ -16,8 +18,7 @@ import { getDictionary, resolveVocab } from "@/lib/i18n/get-dictionary";
  */
 export async function HeroCard({
   amountLeft,
-  periodStart,
-  periodEnd = null,
+  timeline,
   totalExpenses,
   closed = false,
   pendingRecurring = 0,
@@ -34,15 +35,13 @@ export async function HeroCard({
   baseIncome = 0,
 }: {
   amountLeft: number;
-  periodStart: Date;
-  /** Only ever set once a cycle is closed -- null for the active cycle, in which case computeCyclePace derives the nominal end from the calendar instead. Passed through so an edited pay date (which sets this) can't disagree with the days-remaining/pace line below it. */
-  periodEnd?: Date | null;
+  /** The cycle's dates and payday state (lib/payday-schedule.ts's cycleTimeline). */
+  timeline: CycleTimeline;
   totalExpenses: number;
   /** True for a past/closed cycle being viewed historically — swaps the label to "Final available," drops the days-left/per-day pace line (meaningless for a period that's already over), and hides "I just got paid" (that flow only ever closes *the* current open cycle). Defaults false so every active-cycle caller is unchanged. */
   closed?: boolean;
   /** Sum of (targetAmount - actual), floored at 0, across this cycle's still-unpaid recurring expenses charged this cycle -- e.g. RecurringExpensesSummary.pendingAmount. Undated ones count; ones dated outside the cycle ("Not charged this cycle") never do -- see summarizeRecurringExpenses's own doc comment. Subtracted from amountLeft for the headline number (see below); defaults 0 (no adjustment) for callers that don't have it, e.g. History's closed-cycle view, where "safety margin" isn't a meaningful concept for a period that's already over. */
   pendingRecurring?: number;
-  /** The user's own pay-cadence setting -- only matters when periodEnd is null (an open cycle), where it decides whether the nominal end is derived via the ~15-day quincena formula or the ~30-day month one. A closed cycle's real periodEnd makes this irrelevant, but every caller passes it regardless so this component never has to guess. */
   budgetFrequency: BudgetFrequency;
   /** MONTHLY + twice-monthly pay, second paycheck still outstanding: days until it's expected. Null otherwise (see lib/paycheck-schedule.ts). */
   secondPaycheckInDays?: number | null;
@@ -87,18 +86,32 @@ export async function HeroCard({
   // "Day 13 of 31" for the close sheet's kicker. QuincenaPace reports days
   // REMAINING, so the elapsed count is derived rather than read -- +1
   // because the first day of a cycle is day 1, not day 0.
-  const totalDays = cycleLengthDays(periodStart, budgetFrequency);
+  const periodStart = timeline.start;
+  const totalDays = calendarDaysBetween(timeline.start, timeline.end) + 1;
   const isPositive = safeToSpend >= 0;
   const pace = closed
     ? null
-    : computeCyclePace({
-        periodStart,
-        periodEnd,
+    : cyclePace(timeline, {
         now: new Date(),
         amountLeft: safeToSpend,
         totalExpenses,
-        frequency: budgetFrequency,
       });
+  // First cycle, no payday learned yet: a day count only -- no countdown,
+  // no bar, no daily amount.
+  const noPayday = timeline.kind === "none";
+  const elapsedLabel = !pace
+    ? null
+    : noPayday
+      ? t.heroDayN(timeline.dayNumber)
+      : pace.phase === "ended"
+        ? isMonthly
+          ? t.heroPeriodEnded(vocab)
+          : t.heroDidYouGetPaid
+        : timeline.kind === "estimated"
+          ? t.heroAboutDaysLeft(pace.daysRemaining)
+          : timeline.kind === "known" && timeline.nextPayday
+            ? t.heroDaysUntilPayday(pace.daysRemaining, formatFriendlyDate(timeline.nextPayday, locale))
+            : t.heroDaysLeft(pace.daysRemaining);
 
   return (
     <div className="hero-card">
@@ -121,14 +134,26 @@ export async function HeroCard({
               clearest statement that there is no runway left, where
               removing it just makes the card look unfinished. */}
           <div className="hero-elapsed-row">
-            <div className="hero-elapsed-track">
-              <div
-                className="hero-elapsed-fill"
-                style={{ width: `${(pace.phase === "ended" ? 1 : pace.elapsedFraction) * 100}%` }}
-              />
-            </div>
+            {!noPayday && (
+              <div className="hero-elapsed-track">
+                <div
+                  className="hero-elapsed-fill"
+                  style={{
+                    width: `${(pace.phase === "ended" ? 1 : pace.elapsedFraction) * 100}%`,
+                  }}
+                />
+              </div>
+            )}
             <span className="hero-elapsed-label">
-              {pace.phase === "ended" ? t.heroPeriodEnded(vocab) : t.heroDaysLeft(pace.daysRemaining)}
+              {elapsedLabel}
+              {timeline.kind === "known" && pace.phase !== "ended" && (
+                <>
+                  {" · "}
+                  <Link href="/profile#paydays" className="hero-change-link">
+                    {t.paydayChangeLink}
+                  </Link>
+                </>
+              )}
             </span>
           </div>
           {/* No separate subtitle line -- "Remaining this Quincena" used to
@@ -158,11 +183,17 @@ export async function HeroCard({
               </p>
             ) : (
               <p className="hero-pace">
-                {pace.phase === "running" && emphasizeAmounts(t.heroPacePerDay(formatCurrency(pace.perDay)))}
-                {pace.phase === "last-day" && emphasizeAmounts(t.heroLastDay(formatCurrency(safeToSpend)))}
-                {pace.phase === "ended" && t.heroCycleEnded(vocab, formatFriendlyDate(pace.cycleEnd, locale))}
-                {secondPaycheckInDays !== null && pace.phase === "running" && (
-                  <> · {t.heroSecondPaycheckIn(secondPaycheckInDays)}</>
+                {noPayday ? null : (
+                  <>
+                    {pace.phase === "running" && emphasizeAmounts(t.heroPacePerDay(formatCurrency(pace.perDay)))}
+                    {pace.phase === "last-day" && emphasizeAmounts(t.heroLastDay(formatCurrency(safeToSpend)))}
+                    {pace.phase === "ended" &&
+                      isMonthly &&
+                      t.heroCycleEnded(vocab, formatFriendlyDate(pace.cycleEnd, locale))}
+                    {secondPaycheckInDays !== null && pace.phase === "running" && (
+                      <> · {t.heroSecondPaycheckIn(secondPaycheckInDays)}</>
+                    )}
+                  </>
                 )}
               </p>
             )}
@@ -175,11 +206,7 @@ export async function HeroCard({
               expectedPaychecks={expectedPaychecks}
               usualPaycheck={usualPaycheck}
               currentIncome={baseIncome}
-              closeKicker={t.closeMonth.kicker(
-                dateRangeLabel,
-                Math.min(totalDays, totalDays - pace.daysRemaining + 1),
-                totalDays,
-              )}
+              closeKicker={t.closeMonth.kicker(dateRangeLabel, Math.min(totalDays, timeline.dayNumber), totalDays)}
               closeSummaryRows={[
                 { label: t.closeMonth.rowIncome, value: formatCurrency(baseIncome + extraIncome), tone: "income" as const },
                 { label: t.closeMonth.rowSpent, value: formatCurrency(totalExpenses) },

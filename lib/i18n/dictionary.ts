@@ -205,6 +205,16 @@ export type Dictionary = {
     heroSafeToSpend: string;
     heroAvailableSummary: (left: string, pendingRecurring: string) => string;
     heroDaysLeft: (n: number) => string;
+    /** First cycle, no payday learned yet: just which day of the cycle it is. */
+    heroDayN: (n: number) => string;
+    /** One "I just got paid" so far (or paydays with no pattern): an estimate, never a date. */
+    heroAboutDaysLeft: (n: number) => string;
+    /** Paydays learned: an exact countdown to the next one. */
+    heroDaysUntilPayday: (n: number, date: string) => string;
+    /** The expected payday has come: a question, never closes the cycle by itself. */
+    heroDidYouGetPaid: string;
+    /** Small optional link next to the learned payday, to Profile's Paydays row. */
+    paydayChangeLink: string;
     /** Replaces heroDaysLeft once a monthly cycle has reached or passed its last day. */
     heroPeriodEnded: (vocab: PeriodVocab) => string;
     /**
@@ -259,7 +269,10 @@ export type Dictionary = {
     skip: string;
     noIncomeSource: string;
     quincenaNotFound: (vocab: PeriodVocab) => string;
-    paydayOverdue: (vocab: PeriodVocab, date: string) => string;
+    /** Banner on (and after) the expected payday, learned paydays. */
+    paydayExpected: (date: string) => string;
+    /** Same, when the payday is only estimated -- no date. */
+    paydayExpectedApprox: string;
     statIncome: string;
     statSpent: string;
     statSaved: string;
@@ -635,6 +648,14 @@ export type Dictionary = {
     budgetFrequency: string;
     /** IncomeFrequencyRow's own row label -- the three option labels themselves are shared via common.payFrequency. */
     payFrequency: string;
+    /** Paydays row: learned from "I just got paid", with an optional correction. */
+    paydays: string;
+    paydaysAuto: string;
+    /** "10 and 25" / "15 and last day". */
+    paydaysPattern: (first: number, second: number | "last") => string;
+    paydaysLearnedHint: (pattern: string) => string;
+    paydaysLearningHint: string;
+    paydaysCorrectedHint: string;
     devReset: {
       confirm: string;
       button: string;
@@ -770,6 +791,12 @@ export type Dictionary = {
     categoryAnomaly: (categoryName: string, amount: string) => string;
     categoryDelta: (categoryName: string, amount: string) => string;
     overBudget: (amount: string, days: number) => string;
+    /** No payday known yet -- no day count. */
+    overBudgetNoDays: (amount: string) => string;
+    /** Payday only estimated -- an approximate day count. */
+    overBudgetApprox: (amount: string, days: number) => string;
+    /** Payday only estimated -- no date. */
+    runOutOfCashApprox: (days: number) => string;
     runOutOfCash: (date: string, days: number) => string;
     onTrackPace: string;
     savingsGoalClose: (amount: string, name: string) => string;
@@ -787,6 +814,8 @@ export type Dictionary = {
     aheadOfPace: (amount: string) => string;
     streak: (cycles: number) => string;
     goalContributionBehind: (vocab: PeriodVocab, planned: string, actual: string, name: string, days: number) => string;
+    /** Payday not known yet -- no day count. */
+    goalContributionBehindNoDays: (vocab: PeriodVocab, planned: string, actual: string, name: string) => string;
   };
 
   /** Follow-up prompts an insight opens on its destination screen (see lib/insight-prompts.ts). */

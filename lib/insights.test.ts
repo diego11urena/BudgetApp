@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateInsights, PRIORITY, type InsightExtras, type InsightMemoryRecord } from "./insights";
 import { parseDateOnly } from "./pay-date";
+import { cycleTimeline, type PaySchedule } from "./payday-schedule";
 import type { CategoryTotal, CycleFinancials, CycleTransactionSummary } from "./cycle-financials";
 import type { CategoryWithRecurringExpenses, RecurringExpenseWithStatus } from "./recurring-expenses";
 import type { GoalWithProgress } from "./goals";
@@ -60,10 +61,17 @@ function financials(transactions: CycleTransactionSummary[] = [], overrides: Par
   };
 }
 
+/** Learned paydays that make the default cycle exactly Aug 3-17 (next payday Tue Aug 18). */
+const PAID_3_18: PaySchedule = { kind: "known", pattern: { first: 3, second: 18 }, corrected: false };
+function openCycle(start: Date, schedule: PaySchedule = PAID_3_18) {
+  return cycleTimeline({ periodStart: start, periodEnd: null }, "QUINCENAL", schedule, start);
+}
+
 function extras(overrides: Partial<InsightExtras> = {}): InsightExtras {
   return {
     cycleId: "cycle-1",
-    cycle: { periodStart: CYCLE_START, periodEnd: null },
+    timeline: openCycle(CYCLE_START),
+    schedule: PAID_3_18,
     recurringExpenseCategories: [],
     goals: [],
     budgetFrequency: "QUINCENAL",
@@ -151,7 +159,7 @@ describe("upcoming charges (heads-up)", () => {
   it("looks across the month end: on Oct 30 a bill on the 1st is 2 days away", () => {
     const ex = extras({
       now: day("2026-10-30"),
-      cycle: { periodStart: day("2026-10-16"), periodEnd: null },
+      timeline: openCycle(day("2026-10-16")),
       recurringExpenseCategories: recurring([{ name: "Rent", targetAmount: 450, dueDay: 1 }]),
     });
     expect(find(financials(), [], ex, /Rent/)!.text).toBe("Rent ($450.00) will be charged in 2 days.");
@@ -160,7 +168,7 @@ describe("upcoming charges (heads-up)", () => {
   it("clamps a bill on the 31st to the last day of a shorter month instead of skipping it", () => {
     const ex = extras({
       now: day("2026-09-28"),
-      cycle: { periodStart: day("2026-09-16"), periodEnd: null },
+      timeline: openCycle(day("2026-09-16")),
       recurringExpenseCategories: recurring([{ name: "Internet", targetAmount: 40, dueDay: 31 }]),
     });
     expect(find(financials(), [], ex, /Internet/)!.text).toBe("Internet ($40.00) will be charged in 2 days.");
@@ -224,6 +232,25 @@ describe("pace (based on Safe to spend)", () => {
     expect(insight.text).toBe("You're $100.00 over budget this cycle so far, with 12 days left.");
     expect(insight.href).toBe("/transactions/breakdown");
     expect(insight.severity).toBe("critical");
+  });
+
+  it("never states a day count or date before a payday is known", () => {
+    const rent = recurring([{ name: "Rent", targetAmount: 1500, dueDay: 15 }]);
+    const first = extras({ now: day("2026-08-05"), recurringExpenseCategories: rent, timeline: openCycle(CYCLE_START, { kind: "none" }), schedule: { kind: "none" } });
+    expect(find(financials([tx({ amount: 600 })]), [], first, /over budget/)!.text).toBe("You're $100.00 over budget this cycle so far.");
+    const estimated = extras({ now: day("2026-08-05"), recurringExpenseCategories: rent, timeline: openCycle(CYCLE_START, { kind: "estimated" }), schedule: { kind: "estimated" } });
+    expect(find(financials([tx({ amount: 600 })]), [], estimated, /over budget/)!.text).toBe(
+      "You're $100.00 over budget this cycle so far, with about 12 days left.",
+    );
+  });
+
+  it("an estimated payday warns about running out without a date; a first cycle doesn't warn", () => {
+    const estimated = extras({ now: day("2026-08-06"), timeline: openCycle(CYCLE_START, { kind: "estimated" }), schedule: { kind: "estimated" } });
+    expect(find(financials([tx({ amount: 1200 })]), [], estimated, /run out/)!.text).toBe(
+      "At your current pace you'll run out of cash in about 2 days, before your next payday.",
+    );
+    const first = extras({ now: day("2026-08-06"), timeline: openCycle(CYCLE_START, { kind: "none" }), schedule: { kind: "none" } });
+    expect(find(financials([tx({ amount: 1200 })]), [], first, /run out/)).toBeUndefined();
   });
 
   it("over budget outranks the neutral category and goal rules", () => {
@@ -321,6 +348,19 @@ describe("goal contribution behind", () => {
     const { current, ex: e } = ex(day("2026-08-12"), 20);
     expect(find(current, [], e, /You planned/)!.text).toBe(
       "You planned $100.00 for Emergency fund this paycheck — only $20.00 logged so far, with 5 days left.",
+    );
+  });
+
+  it("leaves out the day count while the payday is only estimated", () => {
+    const e = extras({
+      now: day("2026-08-12"),
+      goals: [goal({ currentCycleRecurringAmount: 100 })],
+      timeline: openCycle(CYCLE_START, { kind: "estimated" }),
+      schedule: { kind: "estimated" },
+    });
+    const current = financials([tx({ type: "SAVINGS", amount: 20, expenseCategoryId: "goal-1" })]);
+    expect(find(current, [], e, /You planned/)!.text).toBe(
+      "You planned $100.00 for Emergency fund this paycheck — only $20.00 logged so far.",
     );
   });
 

@@ -67,6 +67,11 @@ model User {
   // budgeting in quincenas isn't a supported combination (there's no
   // second paycheck to split a quincena around).
   payFrequency           IncomeFrequency @default(SEMIMONTHLY)
+  // Paydays are learned from "I just got paid" (lib/payday-schedule.ts);
+  // these hold only an optional correction from Profile. Both null = learn.
+  // Second day 31 means "last day of the month".
+  payPatternFirstDay     Int?
+  payPatternSecondDay    Int?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 

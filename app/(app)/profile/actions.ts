@@ -9,6 +9,7 @@ import { withActionErrorHandling, type ActionResult } from "@/lib/action-error";
 import { THEME_COOKIE, THEME_VALUES, type ThemePreferenceValue } from "@/lib/theme";
 import { LOCALE_COOKIE, isLocaleValue } from "@/lib/i18n/locale";
 import type { BudgetFrequency } from "@/lib/quincena-pace";
+import { patternFromColumns } from "@/lib/payday-schedule";
 import type { IncomeFrequency } from "@/app/generated/prisma/client";
 
 export const signOutAction = withActionErrorHandling(async function signOutAction() {
@@ -188,4 +189,35 @@ export const deleteAccountAction = withActionErrorHandling(async function delete
   }
   await prisma.user.deleteMany({ where: { id: session.user.id } });
   await signOut({ redirectTo: "/" });
+});
+
+/**
+ * The optional payday correction from Profile (lib/payday-schedule.ts):
+ * "auto" clears it so paydays are learned again; otherwise "10-25" or
+ * "15-last". Stored in the two optional User columns, 31 = last day.
+ */
+export const setPaydayPatternAction = withActionErrorHandling(async function setPaydayPatternAction(
+  formData: FormData,
+): Promise<ActionResult | undefined> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    redirect("/login");
+  }
+
+  const raw = formData.get("pattern");
+  let columns: { payPatternFirstDay: number | null; payPatternSecondDay: number | null };
+  if (raw === "auto") {
+    columns = { payPatternFirstDay: null, payPatternSecondDay: null };
+  } else {
+    const match = typeof raw === "string" ? /^(\d{1,2})-(\d{1,2}|last)$/.exec(raw) : null;
+    const first = match ? Number(match[1]) : NaN;
+    const second = match ? (match[2] === "last" ? 31 : Number(match[2])) : NaN;
+    if (!patternFromColumns(first, second)) {
+      return { error: "Invalid paydays" };
+    }
+    columns = { payPatternFirstDay: first, payPatternSecondDay: second };
+  }
+
+  await prisma.user.update({ where: { id: session.user.id }, data: columns });
+  revalidatePath("/", "layout");
 });

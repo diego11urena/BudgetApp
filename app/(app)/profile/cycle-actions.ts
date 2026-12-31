@@ -84,7 +84,8 @@ export const eraseAllCyclesAction = withActionErrorHandling(async function erase
       // Same rule closing a cycle normally applies: a MONTHLY category only
       // carries into the cycle(s) whose date range actually contains its dueDay.
       const rule = { hasFixedDate: goal.expenseCategory.frequency === "MONTHLY", dueDay: goal.expenseCategory.dueDay };
-      if (!shouldCarryForwardToCycle(rule, now, user.budgetFrequency)) continue;
+      // Erase leaves no taps, so this is always a first cycle (or monthly).
+      if (!shouldCarryForwardToCycle(rule, now, user.budgetFrequency, user.budgetFrequency === "MONTHLY" ? null : { kind: "none" })) continue;
       await tx.cycleBudgetGoal.create({
         data: { cycleId: cycle.id, expenseCategoryId: goal.expenseCategoryId, targetAmount: goal.targetAmount },
       });
