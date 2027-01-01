@@ -280,7 +280,7 @@ export const es: Dictionary = {
       cancel: "Cancelar",
     },
     closeMonth: {
-      kicker: (dateRange, day, total) => `${dateRange} · Día ${day} de ${total}`,
+      kicker: (dateRange, day, total) => `${dateRange} · Día ${day}${total === null ? "" : ` de ${total}`}`,
       titleNamed: (periodName) => `¿Cerrar ${periodName}?`,
       missingPaycheck: "Tu segundo pago aún no está registrado.",
       missingPaycheckAction: "Registrarlo",
@@ -870,11 +870,11 @@ export const es: Dictionary = {
     headingLive: (vocab, periodName) => capitalize(periodName),
     headingClosed: "A dónde fue",
     sublineDay: (day, total) => `Día ${day} de ${total}`,
-    sublineRangeDay: (dateRange, day, total) => `${dateRange} · Día ${day} de ${total}`,
+    sublineRangeDay: (dateRange, day, total) => `${dateRange} · Día ${day}${total === null ? "" : ` de ${total}`}`,
     liveHeadlinePrefix: "Has gastado",
     liveHeadlineOf: "de",
     bannerLive: (vocab, day, total, spent, projected) =>
-      `Día ${day} de ${total} · ${spent} gastado · en camino a ${projected}`,
+      `Día ${day}${total === null ? "" : ` de ${total}`} · ${spent} gastado · en camino a ${projected}`,
     bannerClosed: (spent, avg) =>
       `Mismo punto en el ciclo anterior: ${spent} vs tu ${avg} promedio`,
 

@@ -580,7 +580,7 @@ export async function findCycleForDatePreferring(userId: string, date: Date, pre
  * needed for past-cycle pay-date editing, to know the valid range a new
  * periodStart can move within without overlapping a neighbor. No such
  * lookup existed before this; cycle order was only ever walked forward
- * (nextQuincenaStart) or resolved by date (findCycleForDate).
+ * or resolved by date (findCycleForDate).
  */
 export async function getAdjacentCycles(
   userId: string,
@@ -744,9 +744,9 @@ export async function assessPayDateChange(
  * month boundary) — for confirmation-message copy naming a cycle's actual
  * date range. Uses the real stored periodEnd for a closed cycle (set at
  * close time to whatever the next cycle's periodStart was) rather than
- * quincenaEnd's calendar-idealized value, which can diverge once pay
- * dates have been edited; falls back to quincenaEnd for an open cycle,
- * which has no periodEnd yet.
+ * a calendar guess; an open cycle gets its end from cycleTimeline
+ * (lib/payday-schedule.ts), or is open-ended ("Aug 1 –") when the
+ * payday isn't known yet.
  *
  * `includeYear: false` (e.g. a page header naming the current, obviously-
  * this-year cycle — "Aug 11–25" rather than "Aug 11–25, 2026") drops the

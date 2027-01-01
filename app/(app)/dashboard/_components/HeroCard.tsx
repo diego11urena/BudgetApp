@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import Link from "next/link";
 import { formatCurrency, formatFriendlyDate } from "@/lib/format";
-import { calendarDaysBetween, type BudgetFrequency } from "@/lib/quincena-pace";
+import type { BudgetFrequency } from "@/lib/quincena-pace";
 import { cyclePace, type CycleTimeline } from "@/lib/payday-schedule";
 import { HeroCardActions } from "./HeroCardActions";
 import { formatCycleLabel } from "@/lib/pay-date";
@@ -83,11 +83,7 @@ export async function HeroCard({
   // "both are in" to announce and nothing about the month is newly
   // complete.
   const monthComplete = isMonthly && expectedPaychecks > 1 && allPaychecksIn;
-  // "Day 13 of 31" for the close sheet's kicker. QuincenaPace reports days
-  // REMAINING, so the elapsed count is derived rather than read -- +1
-  // because the first day of a cycle is day 1, not day 0.
   const periodStart = timeline.start;
-  const totalDays = calendarDaysBetween(timeline.start, timeline.end) + 1;
   const isPositive = safeToSpend >= 0;
   const pace = closed
     ? null
@@ -206,7 +202,7 @@ export async function HeroCard({
               expectedPaychecks={expectedPaychecks}
               usualPaycheck={usualPaycheck}
               currentIncome={baseIncome}
-              closeKicker={t.closeMonth.kicker(dateRangeLabel, Math.min(totalDays, timeline.dayNumber), totalDays)}
+              closeKicker={t.closeMonth.kicker(dateRangeLabel, timeline.shownDay, timeline.totalDays)}
               closeSummaryRows={[
                 { label: t.closeMonth.rowIncome, value: formatCurrency(baseIncome + extraIncome), tone: "income" as const },
                 { label: t.closeMonth.rowSpent, value: formatCurrency(totalExpenses) },

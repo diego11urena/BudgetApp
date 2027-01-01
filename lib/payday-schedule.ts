@@ -1,6 +1,6 @@
 import { panamaMidnight } from "./pay-date";
 import { isPanamaHoliday } from "./panama-holidays";
-import { computeCyclePace, monthEnd, nextCycleStart, type BudgetFrequency, type QuincenaPace } from "./quincena-pace";
+import { computeCyclePace, monthEnd, type BudgetFrequency, type QuincenaPace } from "./quincena-pace";
 
 // Panama is UTC-5 all year (no daylight saving), so day math on
 // Panama-midnight dates is plain millisecond arithmetic -- far faster than
@@ -39,7 +39,13 @@ export type PaydayPattern = { first: number; second: number | "last" };
 export type PaySchedule =
   | { kind: "none" }
   | { kind: "estimated" }
-  | { kind: "known"; pattern: PaydayPattern; corrected: boolean };
+  | {
+      kind: "known";
+      pattern: PaydayPattern;
+      corrected: boolean;
+      /** Set while the open cycle is still the one signing up or "Erase all cycles" started (only possible with a correction). */
+      firstCycle?: true;
+    };
 
 /** Tie-break order when two patterns fit equally well. */
 export const PAYDAY_PATTERNS: readonly PaydayPattern[] = [
@@ -147,7 +153,8 @@ function fitPattern(pattern: PaydayPattern, taps: Date[]): Fit {
 /**
  * The payday pattern that best explains the taps, or null if none fits:
  * every tap must match -- except one, once there are 5 or more -- so one
- * odd tap doesn't break a pattern, but weekly or random taps never fit.
+ * odd tap doesn't break a pattern, and at least half must land exactly on
+ * a payday, so weekly, every-14-day or random taps don't drift into one.
  */
 export function learnPattern(taps: Date[]): PaydayPattern | null {
   if (taps.length < 2) return null;
@@ -157,6 +164,7 @@ export function learnPattern(taps: Date[]): PaydayPattern | null {
     const fit = fitPattern(pattern, sorted);
     const allowedMisses = sorted.length >= 5 ? 1 : 0;
     if (fit.matched < 2 || sorted.length - fit.matched > allowedMisses) continue;
+    if (fit.exact * 2 < sorted.length) continue;
     if (!best || better(fit, best.fit)) best = { pattern, fit };
   }
   return best?.pattern ?? null;
@@ -164,7 +172,11 @@ export function learnPattern(taps: Date[]): PaydayPattern | null {
 
 /** `taps`: start dates of cycles begun with "I just got paid", any order; only the latest 6 count. */
 export function resolvePaySchedule(taps: Date[], correction: PaydayPattern | null): PaySchedule {
-  if (correction) return { kind: "known", pattern: correction, corrected: true };
+  if (correction) {
+    return taps.length === 0
+      ? { kind: "known", pattern: correction, corrected: true, firstCycle: true }
+      : { kind: "known", pattern: correction, corrected: true };
+  }
   if (taps.length === 0) return { kind: "none" };
   const latest = [...taps].sort((a, b) => a.getTime() - b.getTime()).slice(-LEARN_FROM_TAPS);
   const pattern = learnPattern(latest);
@@ -173,13 +185,16 @@ export function resolvePaySchedule(taps: Date[], correction: PaydayPattern | nul
 
 /**
  * The payday after the one a cycle started on. A start up to 3 days before
- * a payday (or up to 7 after) counts as that payday being received.
+ * a payday (or up to 7 after) counts as that payday being received -- but
+ * a first cycle wasn't started by a payday, so only a payday already past
+ * (or today) counts there.
  */
-function nextPaydayAfter(pattern: PaydayPattern, start: Date): Date {
+function nextPaydayAfter(pattern: PaydayPattern, start: Date, firstCycle: boolean): Date {
   const candidates = paydaysBetween(pattern, shift(start, -MAX_LATE_DAYS), shift(start, 50));
   let received: Date | null = null;
   for (const payday of candidates) {
     const offset = tapOffset(start, payday);
+    if (firstCycle && offset !== null && offset < 0) continue;
     if (offset !== null && (received === null || penalty(offset) < penalty(daysFrom(received, start)))) {
       received = payday;
     }
@@ -205,6 +220,10 @@ export interface CycleTimeline {
   daysLeft: number | null;
   /** Today's day number within the cycle, from 1. */
   dayNumber: number;
+  /** The cycle's length in days, or null when there's no exact payday -- then no length is ever shown. */
+  totalDays: number | null;
+  /** The day to show: dayNumber, capped at totalDays when there is one ("Day 17 of 17" once overdue). */
+  shownDay: number;
   /** Unpaid bills due from start through this day (inclusive) are held back. */
   billWindowEnd: Date;
 }
@@ -229,19 +248,43 @@ export function cycleTimeline(
   if (cycle.periodEnd) {
     const end = dayStart(cycle.periodEnd);
     const billWindowEnd = end.getTime() > start.getTime() ? shift(end, -1) : start;
-    return { kind: "closed", start, end, hasExactEnd: true, nextPayday: null, daysLeft: null, dayNumber, billWindowEnd };
+    const totalDays = daysFrom(start, end) + 1;
+    return {
+      kind: "closed",
+      start,
+      end,
+      hasExactEnd: true,
+      nextPayday: null,
+      daysLeft: null,
+      dayNumber,
+      totalDays,
+      shownDay: Math.min(dayNumber, totalDays),
+      billWindowEnd,
+    };
   }
 
   if (frequency === "MONTHLY") {
     const end = monthEnd(start);
     const daysLeft = Math.max(daysFrom(today, end) + 1, 0);
-    return { kind: "monthly", start, end, hasExactEnd: true, nextPayday: shift(end, 1), daysLeft, dayNumber, billWindowEnd: end };
+    const totalDays = daysFrom(start, end) + 1;
+    return {
+      kind: "monthly",
+      start,
+      end,
+      hasExactEnd: true,
+      nextPayday: shift(end, 1),
+      daysLeft,
+      dayNumber,
+      totalDays,
+      shownDay: Math.min(dayNumber, totalDays),
+      billWindowEnd: end,
+    };
   }
 
   const known = schedule ?? { kind: "estimated" as const };
   const nextPayday =
     known.kind === "known"
-      ? nextPaydayAfter(known.pattern, start)
+      ? nextPaydayAfter(known.pattern, start, known.firstCycle === true)
       : known.kind === "estimated"
         ? shift(start, ESTIMATED_CYCLE_DAYS)
         : null;
@@ -249,12 +292,24 @@ export function cycleTimeline(
   const windowEnd = known.kind === "known" ? end : shift(start, UNKNOWN_BILL_WINDOW_DAYS - 1);
   const billWindowEnd = windowEnd.getTime() >= today.getTime() ? windowEnd : today;
   const daysLeft = nextPayday ? Math.max(daysFrom(today, nextPayday), 0) : null;
-  return { kind: known.kind, start, end, hasExactEnd: known.kind === "known", nextPayday, daysLeft, dayNumber, billWindowEnd };
+  const totalDays = known.kind === "known" ? daysFrom(start, end) + 1 : null;
+  return {
+    kind: known.kind,
+    start,
+    end,
+    hasExactEnd: known.kind === "known",
+    nextPayday,
+    daysLeft,
+    dayNumber,
+    totalDays,
+    shownDay: totalDays === null ? dayNumber : Math.min(dayNumber, totalDays),
+    billWindowEnd,
+  };
 }
 
 /** Pace over a timeline. Quincena budgets never show a negative daily amount; monthly is unchanged. */
 export function cyclePace(timeline: CycleTimeline, input: { now: Date; amountLeft: number; totalExpenses: number }): QuincenaPace {
-  const pace = computeCyclePace({ periodStart: timeline.start, periodEnd: timeline.end, frequency: "QUINCENAL", ...input });
+  const pace = computeCyclePace({ periodStart: timeline.start, periodEnd: timeline.end, ...input });
   return timeline.kind === "monthly" ? pace : { ...pace, perDay: Math.max(pace.perDay, 0) };
 }
 
@@ -274,7 +329,7 @@ export function dueDayInWindow(dueDay: number, from: Date, to: Date): boolean {
 
 /** The start of the cycle after the one `date` falls in -- for walking goal projections forward. */
 export function nextCycleBoundary(date: Date, frequency: BudgetFrequency, schedule: PaySchedule | null): Date {
-  if (frequency === "MONTHLY") return nextCycleStart(date, "MONTHLY");
+  if (frequency === "MONTHLY") return shift(monthEnd(date), 1);
   if (schedule?.kind === "known") {
     const day = dayStart(date).getTime();
     return paydaysBetween(schedule.pattern, date, shift(date, 50)).find((p) => p.getTime() > day)!;

@@ -19,9 +19,7 @@ function panama(year: number, month: number, day: number): Date {
 }
 
 describe("shouldCarryForwardToCycle", () => {
-  // QUINCENAL regression safety -- reproduces exactly the old
-  // quincenaForDay bucket-comparison behavior via the new date-range-
-  // containment check (dueDayFallsWithinCycle).
+  // Date-range containment against the cycle's bill window (lib/payday-schedule.ts).
   // PanaPass: fixed amount, Ongoing (no fixed date) -> must appear in every single cycle.
   it("PanaPass (Ongoing) carries into a cycle starting in the first quincena", () => {
     const rule = { hasFixedDate: false, dueDay: null };

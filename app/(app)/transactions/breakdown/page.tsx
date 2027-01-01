@@ -93,16 +93,15 @@ export default async function BreakdownPage({
   // its expected payday (lib/payday-schedule.ts).
   const timeline = cycleTimeline(cycle, budgetFrequency, schedule, nowInPanama());
   const periodEnd = timeline.end;
+  // Days the projection and same-day comparison run over. Without an exact
+  // payday this is only the internal 15-day guess, so it's never shown --
+  // the screen reads "Day 9", not "Day 9 of 15" (timeline.totalDays is null).
   const totalDays = calendarDaysBetween(cycle.periodStart, periodEnd) + 1;
-  // A closed cycle is always "day totalDays of totalDays"; a live one is
-  // clamped into range so an overdue cycle (past its calendar end, not yet
-  // closed) reads "day 15 of 15" rather than "day 19 of 15".
-  const dayIndex =
-    state === "LIVE"
-      ? Math.min(Math.max(calendarDaysBetween(cycle.periodStart, new Date()) + 1, 1), totalDays)
-      : totalDays;
+  // A closed cycle is always "day totalDays of totalDays"; a live one with a
+  // known payday stays capped, so an overdue cycle reads "day 15 of 15".
+  const dayIndex = state === "LIVE" ? timeline.shownDay : totalDays;
 
-  const banner = computeLiveBanner(financials.totalExpenses, dayIndex, totalDays);
+  const banner = computeLiveBanner(financials.totalExpenses, Math.min(dayIndex, totalDays), totalDays);
 
   // ---- Chapter 04: when you spend -------------------------------------
   const dailyTotals = computeDailySpendBuckets(financials.transactions, cycle.periodStart, periodEnd);
@@ -207,7 +206,7 @@ export default async function BreakdownPage({
       spent={banner.spent}
       projected={banner.projected ?? 0}
       dayIndex={dayIndex}
-      totalDays={totalDays}
+      totalDays={timeline.totalDays}
       comparisonAverage={comparisonAverage}
       comparisonCycleCount={history.length}
       heatmapDays={heatmapDays}

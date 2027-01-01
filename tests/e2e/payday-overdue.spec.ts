@@ -1,10 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signUpAndOnboard, dismissCycleSummary } from "./helpers";
 
+/** Panama's calendar date n days ago -- the app's "today" is Panama's, not UTC's. */
 function daysAgoISO(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
+  return new Date(Date.now() - n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Panama" });
 }
 
 /** Moves the open cycle's start back via the real "Edit pay info" flow -- the server's clock can't be advanced mid-test. */
@@ -30,6 +29,11 @@ test.describe("payday-overdue banner", () => {
     await editPayDate(page, 40);
     await expect(page.locator(".hero-elapsed-label")).toHaveText("Day 41");
     await expect(banner).toHaveCount(0);
+    // No exact payday, so no cycle length anywhere: "Day 41", never "Day 41 of 15".
+    await page.goto("/transactions/breakdown");
+    await expect(page.locator(".breakdown-header-subline")).toHaveText(/· Day 41$/);
+    await expect(page.locator(".breakdown-banner")).toContainText("Day 41 ·");
+    await page.goto("/dashboard");
 
     // One tap: the next payday is estimated ~15 days out. Moving that cycle
     // back 20 days puts the estimate in the past.

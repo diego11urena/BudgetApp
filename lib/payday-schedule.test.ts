@@ -131,6 +131,38 @@ describe("learning paydays from 'I just got paid' taps", () => {
     }
   });
 
+  it.each([
+    ["weekly", 7],
+    ["every-14-day", 14],
+  ])("%s taps mostly stay on 'About X days left'", (_, gap) => {
+    let learned = 0;
+    for (let offset = 0; offset < 365; offset++) {
+      const start = addDays(d(2027, 1, 1), offset);
+      const taps = [0, 1, 2, 3, 4, 5].map((n) => addDays(start, n * gap));
+      if (resolvePaySchedule(taps, null).kind === "known") learned++;
+    }
+    expect(learned / 365).toBeLessThan(0.05);
+  });
+
+  it.each([
+    ["10/25", [d(2026, 12, 24), d(2027, 1, 8)], P1025],
+    ["15/30", [d(2027, 1, 15), d(2027, 1, 30)], P1530],
+    ["15/last", [d(2027, 3, 15), d(2027, 3, 31)], P15LAST],
+    ["1/16", [d(2027, 3, 1), d(2027, 3, 16)], P0116],
+  ] as const)("on-time %s taps still learn after two", (_, taps, pattern) => {
+    expect(learnPattern([...taps])).toEqual(pattern);
+  });
+
+  it("half the taps on time is enough; fewer than half is not", () => {
+    // 10/25 paydays; the rest of the taps come 1-4 days late, never the same amount twice in a row
+    const lateBy = [1, 3, 2, 4, 1, 3];
+    const paydays = [d(2027, 1, 25), d(2027, 2, 10), d(2027, 2, 25), d(2027, 3, 10), d(2027, 3, 25), d(2027, 4, 10)];
+    const threeOnTime = paydays.map((p, i) => (i < 3 ? p : addDays(p, lateBy[i])));
+    const twoOnTime = paydays.map((p, i) => (i < 2 ? p : addDays(p, lateBy[i])));
+    expect(learnPattern(threeOnTime)).toEqual(P1025);
+    expect(learnPattern(twoOnTime)).toBeNull();
+  });
+
   it("random taps don't fit any pattern", () => {
     let day = d(2027, 1, 3);
     const taps = [day];
@@ -254,6 +286,48 @@ describe("cycleTimeline (open quincena cycles)", () => {
     expect(iso(tl.end)).toBe(iso(monthEnd(start)));
     expect(iso(tl.billWindowEnd)).toBe(iso(monthEnd(start)));
     expect(tl.daysLeft).toBe(19);
+  });
+});
+
+describe("a first cycle never counts an early payday as received", () => {
+  it.each([21, 22, 23, 24])("10/25 set in Profile, sign-up Jan %i, 2027 -> next payday Jan 25", (day) => {
+    const schedule = resolvePaySchedule([], P1025);
+    const signup = d(2027, 1, day);
+    const tl = cycleTimeline({ periodStart: signup, periodEnd: null }, "QUINCENAL", schedule, signup);
+    expect(iso(tl.nextPayday!)).toBe("2027-01-25");
+  });
+
+  it("once there's a tap, a start up to 3 days early still counts as received", () => {
+    const schedule = resolvePaySchedule([d(2027, 1, 22)], P1025);
+    const tl = cycleTimeline({ periodStart: d(2027, 1, 22), periodEnd: null }, "QUINCENAL", schedule, d(2027, 1, 22));
+    expect(iso(tl.nextPayday!)).toBe("2027-02-10");
+  });
+});
+
+describe("cycle length is shown only with an exact payday", () => {
+  const at = (schedule: Parameters<typeof cycleTimeline>[2]) =>
+    cycleTimeline({ periodStart: d(2027, 1, 12), periodEnd: null }, "QUINCENAL", schedule, d(2027, 1, 20));
+
+  it("none and estimated have no total; known, closed and monthly do", () => {
+    expect(at({ kind: "none" }).totalDays).toBeNull();
+    expect(at({ kind: "estimated" }).totalDays).toBeNull();
+    expect(at({ kind: "known", pattern: P1025, corrected: false }).totalDays).toBe(13); // Jan 12-24
+    const closed = cycleTimeline({ periodStart: d(2027, 1, 8), periodEnd: d(2027, 1, 25) }, "QUINCENAL", null, d(2027, 3, 1));
+    expect(closed.totalDays).toBe(18);
+    const monthly = cycleTimeline({ periodStart: d(2027, 1, 1), periodEnd: null }, "MONTHLY", null, d(2027, 1, 20));
+    expect(monthly.totalDays).toBe(31);
+  });
+
+  it("the shown day isn't capped at a guessed length", () => {
+    const none = cycleTimeline({ periodStart: d(2027, 1, 1), periodEnd: null }, "QUINCENAL", { kind: "none" }, d(2027, 1, 20));
+    expect(none.shownDay).toBe(20);
+    const known = cycleTimeline(
+      { periodStart: d(2027, 1, 8), periodEnd: null },
+      "QUINCENAL",
+      { kind: "known", pattern: P1025, corrected: false },
+      d(2027, 2, 3),
+    );
+    expect(known.shownDay).toBe(17); // overdue: stays "Day 17 of 17"
   });
 });
 

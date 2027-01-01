@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "./prisma";
 import { getPaySchedule } from "./pay-schedule";
+import { cycleTimeline } from "./payday-schedule";
 
 function panama(year: number, month: number, day: number): Date {
   return new Date(Date.UTC(year, month - 1, day, 5, 0, 0));
@@ -94,6 +95,15 @@ describe.skipIf(!process.env.DATABASE_URL)("getPaySchedule", () => {
       pattern: { first: 15, second: "last" },
       corrected: true,
     });
+  });
+
+  it("a correction on a first cycle is marked, so an early payday isn't counted as received", async () => {
+    await seed(panama(2027, 1, 23), []);
+    await prisma.user.update({ where: { id: userId }, data: { payPatternFirstDay: 10, payPatternSecondDay: 25 } });
+    const schedule = await getPaySchedule(prisma, userId);
+    expect(schedule).toEqual({ kind: "known", pattern: { first: 10, second: 25 }, corrected: true, firstCycle: true });
+    const tl = cycleTimeline({ periodStart: panama(2027, 1, 23), periodEnd: null }, "QUINCENAL", schedule, panama(2027, 1, 23));
+    expect(tl.nextPayday?.toISOString().slice(0, 10)).toBe("2027-01-25");
   });
 
   it("monthly budgets have no pay schedule", async () => {

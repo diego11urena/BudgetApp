@@ -304,7 +304,8 @@ export type Dictionary = {
     /** MONTHLY-budget only: the explicit, manually-triggered rollover -- closes the current cycle and starts the next, but (unlike closeQuincena) never asks for a paycheck amount, since MONTHLY income is logged per-paycheck via logPaycheck instead. Reuses ConfirmJustGotPaidSheet's UI via its copy-override props, and CycleClosedCard unmodified. */
     closeMonth: {
       /** Kicker: the period and how far through it the user is. */
-      kicker: (dateRange: string, day: number, total: number) => string;
+      /** total is null when there's no exact payday: "Aug 1 – · Day 9". */
+      kicker: (dateRange: string, day: number, total: number | null) => string;
       /** Title, naming the month being closed. */
       titleNamed: (periodName: string) => string;
       /** Shown when an expected paycheck was never logged. */
@@ -900,11 +901,11 @@ export type Dictionary = {
     headingClosed: string;
     sublineDay: (day: number, total: number) => string;
     /** LIVE subline, with the period's own dates: "Oct 1 - Oct 15 · Day 12 of 15". */
-    sublineRangeDay: (dateRange: string, day: number, total: number) => string;
+    sublineRangeDay: (dateRange: string, day: number, total: number | null) => string;
     /** LIVE top headline: "You've spent $594 of $891." -- the spent figure is emphasised by the caller. */
     liveHeadlinePrefix: string;
     liveHeadlineOf: string;
-    bannerLive: (vocab: PeriodVocab, day: number, total: number, spent: string, projected: string) => string;
+    bannerLive: (vocab: PeriodVocab, day: number, total: number | null, spent: string, projected: string) => string;
     bannerClosed: (spent: string, avg: string) => string;
 
     /** Chapter 01 -- Cash flow. LIVE/CLOSED read differently ("...went" vs "...has gone so far"), per the design spec's screen 2 vs screen 3 copy. */
