@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { signUpAndOnboard, openQuickAdd, fillCategory, fillAmount, openMoreDetails } from "./helpers";
+import { signUpAndOnboard, openQuickAdd, fillCategory, fillAmount, openMoreDetails, startCycleDaysAgo, dateYesterday } from "./helpers";
 
 test.describe("Breakdown", () => {
   test("LIVE: renders real pacing and populated chapters, not the error boundary", async ({ page }) => {
@@ -272,12 +272,15 @@ test.describe("Breakdown", () => {
 
   test("chapter 03's 'Usual: $X' line appears once there's real prior-period history for that category", async ({ page }) => {
     await signUpAndOnboard(page, { netQuincenaAmount: "1200" });
+    await startCycleDaysAgo(page, 2);
 
-    // One closed cycle with a Coffee purchase in it, so chapter 03's rolling
-    // average has a real prior period to average, not just the current one.
+    // One closed cycle with a Coffee purchase in it (yesterday, before
+    // today's payday), so chapter 03's rolling average has a real prior
+    // period to average, not just the current one.
     await openQuickAdd(page, "Expense");
     await fillAmount(page.getByLabel("Amount (USD)"), "10.00");
     await fillCategory(page, "Coffee");
+    await dateYesterday(page);
     await page.click('button:has-text("Log it")');
     await expect(page.locator(".transaction-row", { hasText: "Coffee" })).toBeVisible();
 
@@ -305,13 +308,16 @@ test.describe("Breakdown", () => {
 
   test("CLOSED: reachable from History with prev/next navigation", async ({ page }) => {
     await signUpAndOnboard(page, { netQuincenaAmount: "1500" });
+    await startCycleDaysAgo(page, 2);
 
-    // Spend before closing: a cycle with no transactions renders chapter
-    // 04's "No spending" state and therefore has no day panel and no
-    // "View transactions" link for the scoping assertions below.
+    // Spend before closing (yesterday, before today's payday): a cycle with
+    // no transactions renders chapter 04's "No spending" state and
+    // therefore has no day panel and no "View transactions" link for the
+    // scoping assertions below.
     await openQuickAdd(page, "Expense");
     await fillAmount(page.getByLabel("Amount (USD)"), "75.00");
     await fillCategory(page, "Groceries");
+    await dateYesterday(page);
     await page.click('button:has-text("Log it")');
     await expect(page.locator(".transaction-row", { hasText: "Groceries" })).toBeVisible();
 

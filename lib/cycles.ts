@@ -630,6 +630,69 @@ export async function getAdjacentClosedCycles(
   return { previous, next };
 }
 
+/**
+ * Moves `fromCycleId`'s transactions dated within `occurredAt` to
+ * `toCycleId` -- shared by the pay-date edit and a late "I just got paid",
+ * so both keep every transaction in the cycle its date belongs to (see
+ * findCycleForDate). A moved bill payment keeps counting as paid: the
+ * target cycle gets the bill if it doesn't have it yet, and a one-time bill
+ * with no payment left behind leaves the source cycle along with it.
+ * Returns how many transactions moved.
+ */
+export async function moveTransactionsBetweenCycles(
+  db: Db,
+  params: { fromCycleId: string; toCycleId: string; occurredAt: { gte: Date; lt?: Date } },
+): Promise<number> {
+  const { fromCycleId, toCycleId, occurredAt } = params;
+  const linked = await db.cycleTransaction.findMany({
+    where: { cycleId: fromCycleId, occurredAt, recurringExpenseId: { not: null } },
+    select: { recurringExpense: true },
+    distinct: ["recurringExpenseId"],
+  });
+  const { count } = await db.cycleTransaction.updateMany({
+    where: { cycleId: fromCycleId, occurredAt },
+    data: { cycleId: toCycleId },
+  });
+
+  for (const { recurringExpense: bill } of linked) {
+    if (!bill) continue;
+    const sourceSnapshot = await db.cycleRecurringExpense.findUnique({
+      where: { cycleId_recurringExpenseId: { cycleId: fromCycleId, recurringExpenseId: bill.id } },
+    });
+    await db.cycleRecurringExpense.upsert({
+      where: { cycleId_recurringExpenseId: { cycleId: toCycleId, recurringExpenseId: bill.id } },
+      create: { cycleId: toCycleId, recurringExpenseId: bill.id, targetAmount: sourceSnapshot?.targetAmount ?? bill.amount },
+      update: {},
+    });
+    if (!bill.recurring && sourceSnapshot) {
+      const paymentsLeft = await db.cycleTransaction.count({ where: { cycleId: fromCycleId, recurringExpenseId: bill.id } });
+      if (paymentsLeft === 0) await db.cycleRecurringExpense.delete({ where: { id: sourceSnapshot.id } });
+    }
+    await recomputeCategoryBudgetGoal(db, toCycleId, bill.categoryId);
+    await recomputeCategoryBudgetGoal(db, fromCycleId, bill.categoryId);
+  }
+  return count;
+}
+
+/**
+ * How many transactions "I just got paid" with this pay date would move
+ * into the new cycle -- shown before the user confirms. Same clamp and
+ * range closeCycleAndStartNext uses, so the two can't disagree.
+ */
+export function countTransactionsMovingOnClose(
+  cycle: Pick<BudgetCycle, "id" | "periodStart">,
+  payDate: Date,
+): Promise<number> {
+  return prisma.cycleTransaction.count({
+    where: { cycleId: cycle.id, occurredAt: { gte: closePayDate(cycle, payDate) } },
+  });
+}
+
+/** A pay date before the cycle began would end it before its start -- clamp to the start. */
+function closePayDate(cycle: Pick<BudgetCycle, "periodStart">, payDate: Date): Date {
+  return payDate.getTime() < cycle.periodStart.getTime() ? cycle.periodStart : payDate;
+}
+
 export interface PayDateChangeAssessment {
   ok: true;
   /** False when the candidate date is identical to the cycle's current periodStart — a net-pay-only edit, nothing to reassign. */
@@ -845,6 +908,8 @@ export function getClosedCycles(userId: string, limit = 20) {
 export interface CloseCycleResult {
   closedCycle: BudgetCycle;
   newCycle: BudgetCycle;
+  /** Transactions dated on or after the pay date, moved into the new cycle. */
+  movedCount: number;
 }
 
 /**
@@ -852,9 +917,10 @@ export interface CloseCycleResult {
  * current open cycle and starts the next one, carrying forward the
  * recurring setup (fixed-expense and savings targets, and -- only when
  * carryIncomeForward is true -- income) so the user never has to redo
- * onboarding-style setup for a new cycle. Logged transactions do NOT
- * carry forward — the closed cycle keeps its own transaction history
- * forever, exactly as it was.
+ * onboarding-style setup for a new cycle. Logged transactions stay with
+ * the closed cycle -- except any dated on or after the pay date (a late
+ * tap with the real, earlier date picked), which belong to the new cycle
+ * and move there (moveTransactionsBetweenCycles).
  *
  * payDate anchors the new cycle's periodStart (and the old cycle's
  * periodEnd) — defaults to now, but the caller can pass an actual past pay
@@ -887,10 +953,11 @@ export async function closeCycleAndStartNext(
   // start and overlap the previous cycle -- the close sheet's min already
   // prevents it, this is the backstop (a tampered request, or a same-day
   // close where periodStart carries a time of day past the midnight payDate).
-  if (payDate.getTime() < currentCycle.periodStart.getTime()) payDate = currentCycle.periodStart;
+  payDate = closePayDate(currentCycle, payDate);
 
   let closedCycle: BudgetCycle;
   let newCycle: BudgetCycle;
+  let movedCount = 0;
   try {
     const result = await prisma.$transaction(async (tx) => {
       // Read once, up front, so the savings-goal carry-forward loop below
@@ -958,10 +1025,17 @@ export async function closeCycleAndStartNext(
 
       await carryForwardRecurringExpenses(tx, userId, created.id);
 
-      return { closed, created };
+      const moved = await moveTransactionsBetweenCycles(tx, {
+        fromCycleId: closed.id,
+        toCycleId: created.id,
+        occurredAt: { gte: payDate },
+      });
+
+      return { closed, created, moved };
     });
     closedCycle = result.closed;
     newCycle = result.created;
+    movedCount = result.moved;
   } catch (error) {
     if (!isUniqueConstraintViolation(error)) throw error;
     // Lost the race to a concurrent "I just got paid" on the same draft
@@ -981,5 +1055,5 @@ export async function closeCycleAndStartNext(
     newCycle = reReadNew;
   }
 
-  return { closedCycle, newCycle };
+  return { closedCycle, newCycle, movedCount };
 }

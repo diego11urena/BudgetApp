@@ -272,6 +272,8 @@ export const en: Dictionary = {
       whenPaid: "When did you get paid?",
       yes: "Yes, I got paid",
       cancel: "Cancel",
+      movingNote: (vocab, n) =>
+        `${n} ${plural(n, "transaction", "transactions")} from that day on will move to your new ${vocab.noun}.`,
     },
     closeMonth: {
       kicker: (dateRange, day, total) => `${dateRange} · Day ${day}${total === null ? "" : ` of ${total}`}`,

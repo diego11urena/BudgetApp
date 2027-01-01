@@ -300,6 +300,8 @@ export type Dictionary = {
       whenPaid: string;
       yes: string;
       cancel: string;
+      /** Shown before confirming when a past pay date moves transactions into the new period: "2 transactions from that day on will move to your new paycheck." */
+      movingNote: (vocab: PeriodVocab, n: number) => string;
     };
     /** MONTHLY-budget only: the explicit, manually-triggered rollover -- closes the current cycle and starts the next, but (unlike closeQuincena) never asks for a paycheck amount, since MONTHLY income is logged per-paycheck via logPaycheck instead. Reuses ConfirmJustGotPaidSheet's UI via its copy-override props, and CycleClosedCard unmodified. */
     closeMonth: {
