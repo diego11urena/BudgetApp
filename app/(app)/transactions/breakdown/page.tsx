@@ -24,7 +24,10 @@ import {
 } from "@/lib/breakdown-v2";
 import { getRecurringExpensesForCycle } from "@/lib/recurring-expenses";
 import { summarizeRecurringFulfillment } from "@/lib/recurring-fulfillment";
-import { calendarDaysBetween, cycleEnd as resolveCycleEnd } from "@/lib/quincena-pace";
+import { calendarDaysBetween } from "@/lib/quincena-pace";
+import { cycleTimeline } from "@/lib/payday-schedule";
+import { getUserPaySchedule } from "@/lib/pay-schedule";
+import { nowInPanama } from "@/lib/pay-date";
 import { formatCycleLabel } from "@/lib/pay-date";
 import { formatCycleRangeLabel } from "@/lib/format";
 import BreakdownScreenNew from "./_components/BreakdownScreenNew";
@@ -75,7 +78,7 @@ export default async function BreakdownPage({
   }
   const state: "LIVE" | "CLOSED" = cycleIdParam ? "CLOSED" : "LIVE";
 
-  const [budgetFrequency, financials, closedCycles, recurringExpenseCategories] = await Promise.all([
+  const [budgetFrequency, financials, closedCycles, recurringExpenseCategories, schedule] = await Promise.all([
     getUserBudgetFrequency(userId),
     getCycleFinancials(cycle.id),
     getClosedCycles(userId, HISTORY_DEPTH),
@@ -83,21 +86,22 @@ export default async function BreakdownPage({
     // (see summarizeRecurringFulfillment), never the match-suggestion machinery
     // Plan's own picker UI needs.
     getRecurringExpensesForCycle(userId, cycle.id, { computeSuggestions: false }),
+    getUserPaySchedule(userId),
   ]);
 
-  // A closed cycle has a real periodEnd; an open one is still calendar-derived
-  // (same fallback computeCyclePace itself uses).
-  const periodEnd = cycle.periodEnd ?? resolveCycleEnd(cycle.periodStart, budgetFrequency);
+  // A closed cycle has a real periodEnd; an open one ends the day before
+  // its expected payday (lib/payday-schedule.ts).
+  const timeline = cycleTimeline(cycle, budgetFrequency, schedule, nowInPanama());
+  const periodEnd = timeline.end;
+  // Days the projection and same-day comparison run over. Without an exact
+  // payday this is only the internal 15-day guess, so it's never shown --
+  // the screen reads "Day 9", not "Day 9 of 15" (timeline.totalDays is null).
   const totalDays = calendarDaysBetween(cycle.periodStart, periodEnd) + 1;
-  // A closed cycle is always "day totalDays of totalDays"; a live one is
-  // clamped into range so an overdue cycle (past its calendar end, not yet
-  // closed) reads "day 15 of 15" rather than "day 19 of 15".
-  const dayIndex =
-    state === "LIVE"
-      ? Math.min(Math.max(calendarDaysBetween(cycle.periodStart, new Date()) + 1, 1), totalDays)
-      : totalDays;
+  // A closed cycle is always "day totalDays of totalDays"; a live one with a
+  // known payday stays capped, so an overdue cycle reads "day 15 of 15".
+  const dayIndex = state === "LIVE" ? timeline.shownDay : totalDays;
 
-  const banner = computeLiveBanner(financials.totalExpenses, dayIndex, totalDays);
+  const banner = computeLiveBanner(financials.totalExpenses, Math.min(dayIndex, totalDays), totalDays);
 
   // ---- Chapter 04: when you spend -------------------------------------
   const dailyTotals = computeDailySpendBuckets(financials.transactions, cycle.periodStart, periodEnd);
@@ -193,7 +197,7 @@ export default async function BreakdownPage({
     comparisonAverage = computeSameDayIndexAverage(history, totalDays);
   }
 
-  const dateRangeLabel = formatCycleRangeLabel(cycle.periodStart, periodEnd, locale);
+  const dateRangeLabel = formatCycleRangeLabel(cycle.periodStart, timeline.hasExactEnd ? periodEnd : null, locale);
 
   return (
     <BreakdownScreenNew
@@ -202,7 +206,7 @@ export default async function BreakdownPage({
       spent={banner.spent}
       projected={banner.projected ?? 0}
       dayIndex={dayIndex}
-      totalDays={totalDays}
+      totalDays={timeline.totalDays}
       comparisonAverage={comparisonAverage}
       comparisonCycleCount={history.length}
       heatmapDays={heatmapDays}

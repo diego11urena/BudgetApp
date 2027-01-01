@@ -5,6 +5,7 @@ import { requireOnboardingStep } from "../_lib/getOnboardingState";
 import { StepProgress } from "../_components/StepProgress";
 import { getOrderedCategoryNames } from "@/lib/category-order";
 import { GoalStepForm } from "./_components/GoalStepForm";
+import { getUserPaySchedule } from "@/lib/pay-schedule";
 import { getRequestLocale } from "@/lib/i18n/locale";
 import { getDictionary } from "@/lib/i18n/get-dictionary";
 
@@ -21,7 +22,10 @@ export default async function GoalStepPage() {
   const t = getDictionary(await getRequestLocale());
 
   const state = await requireOnboardingStep(session.user.id, "goal");
-  const savingsCategoryNames = await getOrderedCategoryNames(session.user.id, state.cycle.id, "SAVINGS");
+  const [savingsCategoryNames, schedule] = await Promise.all([
+    getOrderedCategoryNames(session.user.id, state.cycle.id, "SAVINGS"),
+    getUserPaySchedule(session.user.id),
+  ]);
 
   return (
     <div className="onboarding-shell onboarding-shell--goal">
@@ -29,7 +33,7 @@ export default async function GoalStepPage() {
       <p className="onboarding-kicker">{t.onboarding.goal.kicker}</p>
       <h1>{t.onboarding.goal.question}</h1>
       <p className="onboarding-explainer">{t.onboarding.goal.explainer}</p>
-      <GoalStepForm savingsCategoryNames={savingsCategoryNames} />
+      <GoalStepForm savingsCategoryNames={savingsCategoryNames} schedule={schedule} />
     </div>
   );
 }

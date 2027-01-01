@@ -12,6 +12,7 @@ import {
   upsertCycleIncomeEntry,
 } from "@/lib/cycles";
 import { nowInPanama } from "@/lib/pay-date";
+import { getPaySchedule } from "@/lib/pay-schedule";
 import { revalidateAppPages } from "@/lib/revalidate";
 import { withActionErrorHandling, type ActionResult } from "@/lib/action-error";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -80,11 +81,13 @@ export const eraseAllCyclesAction = withActionErrorHandling(async function erase
       await upsertCycleIncomeEntry(tx, cycle.id, incomeSource.id, incomeSource.netPayAmount);
     }
 
+    // Erase leaves no taps: a first cycle (with any Profile correction kept), or monthly.
+    const schedule = await getPaySchedule(tx, userId);
     for (const goal of latestGoalByCategory.values()) {
       // Same rule closing a cycle normally applies: a MONTHLY category only
       // carries into the cycle(s) whose date range actually contains its dueDay.
       const rule = { hasFixedDate: goal.expenseCategory.frequency === "MONTHLY", dueDay: goal.expenseCategory.dueDay };
-      if (!shouldCarryForwardToCycle(rule, now, user.budgetFrequency)) continue;
+      if (!shouldCarryForwardToCycle(rule, now, user.budgetFrequency, schedule)) continue;
       await tx.cycleBudgetGoal.create({
         data: { cycleId: cycle.id, expenseCategoryId: goal.expenseCategoryId, targetAmount: goal.targetAmount },
       });

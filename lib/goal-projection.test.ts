@@ -9,11 +9,12 @@ describe("computeGoalProjection", () => {
       lifetimeTargetAmount: 1000,
       currentCycleRecurringAmount: 200,
       now: parseDateOnly("2026-08-02")!,
+      frequency: "QUINCENAL",
+      schedule: { kind: "known", pattern: { first: 2, second: 17 }, corrected: false },
     });
     // remaining 800, /200 per cycle = 4 quincenas. Walking 4 *real*
-    // quincenas forward from Aug 2, 2026 (15 + 16 + 15 + 15 days -- the
-    // Aug16-31 leg is 16 days since August has 31) lands on Oct 2, not a
-    // flat 60-day (4*15) jump to Oct 1.
+    // learned paydays forward from Aug 2, 2026 (Aug 17, Sep 2, Sep 17,
+    // Oct 2) lands on Oct 2, not a flat 60-day (4*15) jump to Oct 1.
     expect(result.remaining).toBe(800);
     expect(result.percentage).toBe(20);
     expect(result.isComplete).toBe(false);
@@ -27,6 +28,8 @@ describe("computeGoalProjection", () => {
       lifetimeTargetAmount: 250,
       currentCycleRecurringAmount: 100,
       now: parseDateOnly("2026-08-02")!,
+      frequency: "QUINCENAL",
+      schedule: { kind: "estimated" },
     });
     // 250/100 = 2.5 -> 3 quincenas.
     expect(result.cyclesNeeded).toBe(3);
@@ -37,6 +40,8 @@ describe("computeGoalProjection", () => {
       savedSoFar: 100,
       lifetimeTargetAmount: 1000,
       currentCycleRecurringAmount: null,
+      frequency: "QUINCENAL",
+      schedule: null,
     });
     expect(result.cyclesNeeded).toBeNull();
     expect(result.etaDate).toBeNull();
@@ -47,6 +52,8 @@ describe("computeGoalProjection", () => {
       savedSoFar: 1200,
       lifetimeTargetAmount: 1000,
       currentCycleRecurringAmount: 100,
+      frequency: "QUINCENAL",
+      schedule: null,
     });
     expect(result.isComplete).toBe(true);
     expect(result.remaining).toBe(0);
@@ -60,7 +67,46 @@ describe("computeGoalProjection", () => {
       savedSoFar: 1500,
       lifetimeTargetAmount: 1000,
       currentCycleRecurringAmount: null,
+      frequency: "QUINCENAL",
+      schedule: null,
     });
     expect(result.percentage).toBe(100);
+  });
+
+  it("without learned paydays, steps 15 days per cycle", () => {
+    const result = computeGoalProjection({
+      savedSoFar: 0,
+      lifetimeTargetAmount: 400,
+      currentCycleRecurringAmount: 100,
+      now: parseDateOnly("2026-08-02")!,
+      frequency: "QUINCENAL",
+      schedule: { kind: "none" },
+    });
+    expect(result.etaDate).toEqual(parseDateOnly("2026-10-01"));
+  });
+
+  it("walks moved paydays (10/25 in early 2027)", () => {
+    const result = computeGoalProjection({
+      savedSoFar: 0,
+      lifetimeTargetAmount: 300,
+      currentCycleRecurringAmount: 100,
+      now: parseDateOnly("2027-01-08")!,
+      frequency: "QUINCENAL",
+      schedule: { kind: "known", pattern: { first: 10, second: 25 }, corrected: false },
+    });
+    // Jan 8 is the moved Jan 10 payday: next are Jan 25, Feb 10, Feb 25.
+    expect(result.etaDate).toEqual(parseDateOnly("2027-02-25"));
+  });
+
+  it("monthly budgets are unchanged: calendar months", () => {
+    const result = computeGoalProjection({
+      savedSoFar: 0,
+      lifetimeTargetAmount: 200,
+      currentCycleRecurringAmount: 100,
+      now: parseDateOnly("2026-08-02")!,
+      frequency: "MONTHLY",
+      schedule: null,
+    });
+    expect(result.etaDate).toEqual(parseDateOnly("2026-10-02"));
   });
 });

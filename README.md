@@ -15,7 +15,11 @@ retaining full history for every past budget cycle.
    brew services start postgresql@16
    createdb budgetapp_dev
    ```
-2. Copy `.env.example` to `.env` and fill in `DATABASE_URL` and `AUTH_SECRET` (`openssl rand -base64 32`).
+2. Set up your local env files (see "Local environment" below):
+   ```bash
+   cp .env.example .env.development.local   # local-only values: fill these in
+   echo 'DATABASE_URL="postgresql://USER@localhost:5432/budgetapp_dev?schema=public"' > .env
+   ```
 3. Install dependencies and apply the database schema:
    ```bash
    npm install
@@ -26,6 +30,26 @@ retaining full history for every past budget cycle.
    npm run dev
    ```
 5. Visit `http://localhost:3000` — log in with Google (set it up first, below), then go through onboarding (income → expenses → savings).
+   Without a Google client, start the server with `E2E_TEST_LOGIN=1 npm run dev -- -H 127.0.0.1`
+   and use the test-only login the E2E suite uses (`tests/e2e/helpers.ts`'s `signInAs`).
+
+## Local environment
+
+Keep only local, development values on your machine. Production values live
+in the Vercel project settings and nowhere else — don't `vercel env pull`
+them into a local file.
+
+| File | Read by | Holds |
+|---|---|---|
+| `.env.development.local` | `next dev` (highest-priority file) and the Playwright suite | everything the app needs locally: `DATABASE_URL`, a local `AUTH_SECRET` and `GMAIL_TOKEN_ENCRYPTION_KEY` (`openssl rand -base64 32` each), Google client values, Upstash values |
+| `.env` | the Prisma CLI (`prisma.config.ts`), and the Playwright suite as a fallback | `DATABASE_URL` only |
+
+- Use your own **local** Google OAuth client (see below), or dummy values if
+  you only use the test login. Google sign-in and Gmail import then don't
+  work locally, which is fine.
+- Leave `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` blank to turn
+  rate limiting off locally (`lib/rate-limit.ts`).
+- Both files are gitignored (`.env*`). Only `.env.example` is committed.
 
 ## Google sign-in & Gmail import setup
 
@@ -46,7 +70,7 @@ sent/received). To set it up locally:
    - `http://localhost:3000/api/auth/callback/google` (sign-in, local dev)
    - `http://localhost:3000/api/gmail/callback` (Gmail import, local dev)
    - the same two paths on `https://<your-deployed-domain>` once deployed
-4. Copy the generated Client ID and Secret into `.env` as `GOOGLE_CLIENT_ID`
+4. Copy the generated Client ID and Secret into `.env.development.local` as `GOOGLE_CLIENT_ID`
    / `GOOGLE_CLIENT_SECRET`, and generate a `GMAIL_TOKEN_ENCRYPTION_KEY`
    (`openssl rand -base64 32`) — this encrypts the stored refresh token.
 5. Restart the dev server and log in with Google; for Gmail import, go to
@@ -65,8 +89,9 @@ Vercel runs, not just whichever one happens to handle a given request.
 
 1. Create a free Upstash account and a Redis database (any region).
 2. Copy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from the
-   database's "REST API" section into `.env` (local) and the Vercel project
-   settings (production).
+   database's "REST API" section into the Vercel project settings
+   (production). Locally, leave them blank unless you're testing rate limits
+   against a separate, local-only Upstash database.
 
 ## Deployment
 
@@ -81,7 +106,8 @@ The app deploys to [Vercel](https://vercel.com) with a hosted Postgres (e.g.
    - `AUTH_SECRET` — generate a **new** one for production, don't reuse the
      local dev value (`openssl rand -base64 32`)
    - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GMAIL_TOKEN_ENCRYPTION_KEY`
-     — only needed if using Gmail import, same values as above
+     — only needed if using Gmail import; use the production OAuth client and
+     a **new** encryption key, not the local ones
    - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — see "Rate
      limiting setup" above
 4. Apply migrations to the fresh hosted database once, from your machine:
@@ -92,8 +118,8 @@ The app deploys to [Vercel](https://vercel.com) with a hosted Postgres (e.g.
    (`https://<your-vercel-domain>/api/gmail/callback`) to the Google OAuth
    client from step 3 of the Gmail setup above.
 
-Local dev is unaffected by any of this — `lib/prisma.ts` always reads
-`DATABASE_URL` from your local, gitignored `.env`.
+Local dev is unaffected by any of this — it reads only the local files
+described in "Local environment" above.
 
 ## Scripts
 

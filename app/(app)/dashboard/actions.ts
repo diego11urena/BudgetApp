@@ -7,6 +7,8 @@ import {
   assessPayDateChange,
   getAdjacentCycles,
   closeCycleAndStartNext,
+  countTransactionsMovingOnClose,
+  moveTransactionsBetweenCycles,
   deleteCycleIncomeEntry,
   getActiveIncomeSource,
   getOrCreateDraftCycle,
@@ -96,6 +98,23 @@ export const rolloverMonthlyCycleAction = withActionErrorHandling(async function
   revalidateAppPages();
 
   return { closedCycleId: closedCycle.id };
+});
+
+/**
+ * Read-only: how many transactions "I just got paid" with this date would
+ * move into the new cycle -- the sheet shows it before the user confirms.
+ */
+export const previewJustGotPaidAction = withActionErrorHandling(async function previewJustGotPaidAction(
+  payDateStr: string,
+): Promise<ActionResult<{ movingCount: number }>> {
+  const session = await auth();
+  if (!session?.user?.id) {
+    redirect("/login");
+  }
+  const payDate = parsePayDate(payDateStr);
+  if (!payDate) return { movingCount: 0 };
+  const cycle = await getOrCreateDraftCycle(session.user.id);
+  return { movingCount: await countTransactionsMovingOnClose(cycle, payDate) };
 });
 
 export type LogPaycheckResult = ActionResult | undefined;
@@ -243,11 +262,10 @@ export const editCyclePayInfoAction = withActionErrorHandling(async function edi
     });
 
     if (assessment?.ok && assessment.changed && assessment.movingCount > 0 && assessment.moveRange) {
-      const sourceForMoved = assessment.direction === "in" ? assessment.otherCycleId! : cycle.id;
-      const targetForMoved = assessment.direction === "in" ? cycle.id : assessment.otherCycleId!;
-      await tx.cycleTransaction.updateMany({
-        where: { cycleId: sourceForMoved, occurredAt: assessment.moveRange },
-        data: { cycleId: targetForMoved },
+      await moveTransactionsBetweenCycles(tx, {
+        fromCycleId: assessment.direction === "in" ? assessment.otherCycleId! : cycle.id,
+        toCycleId: assessment.direction === "in" ? cycle.id : assessment.otherCycleId!,
+        occurredAt: assessment.moveRange,
       });
     }
   });

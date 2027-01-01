@@ -14,7 +14,12 @@ import { defineConfig, devices } from "@playwright/test";
 // dotenv never overwrites an already-set variable, so an explicit
 // DATABASE_URL in your shell still wins; global-setup.ts checks whatever
 // ends up resolved either way.
-loadEnv({ path: ".env" });
+// `.env.development.local` goes first, matching `next dev`'s own order:
+// everything loaded here is passed to the dev server as real environment
+// variables (which beat every .env file), so loading `.env` alone would
+// hand the server `.env`'s values instead of the local-only ones.
+// Missing files are skipped (CI has neither).
+loadEnv({ path: [".env.development.local", ".env"], quiet: true });
 
 /**
  * E2E suite for the core money-moving flows (add/edit/delete a
@@ -99,8 +104,11 @@ export default defineConfig({
   // compile contention is one worker, not a different server -- see the
   // `workers` setting above.
   webServer: {
-    command: process.env.CI ? "npm run build && npm run start" : "npm run dev",
-    url: "http://localhost:3000",
+    // Loopback only (-H): with E2E_TEST_LOGIN on, the server must not be
+    // reachable from other machines on the network. Next listens on every
+    // interface by default.
+    command: process.env.CI ? "npm run build && npm run start -- -H 127.0.0.1" : "npm run dev -- -H 127.0.0.1",
+    url: "http://127.0.0.1:3000",
     reuseExistingServer: false,
     timeout: 180_000,
     // Next.js's own env loading does not overwrite variables already

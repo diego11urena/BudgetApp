@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { getUserPaySchedule } from "@/lib/pay-schedule";
+import { cycleTimeline } from "@/lib/payday-schedule";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { redirect } from "next/navigation";
@@ -14,7 +16,7 @@ import {
 import { getCycleFinancials } from "@/lib/cycle-financials";
 import { getRecurringExpenseOptions, getRecurringExpensesForCycle, summarizeRecurringExpenses } from "@/lib/recurring-expenses";
 import { getOrderedCategoryNames } from "@/lib/category-order";
-import { addDays, formatCycleLabel } from "@/lib/pay-date";
+import { addDays, formatCycleLabel, nowInPanama } from "@/lib/pay-date";
 import { TransactionList } from "../../_components/TransactionList";
 import { HeroCard } from "../../dashboard/_components/HeroCard";
 import { BudgetBreakdownCard } from "../../dashboard/_components/BudgetBreakdownCard";
@@ -64,7 +66,16 @@ export default async function CycleHistoryPage({
   // reorder chips slightly differently for a past cycle.
   const currentCycle = await getOrCreateDraftCycle(userId);
 
-  const [financials, expenseCategoryNames, savingsCategoryNames, incomeCategoryNames, recurringOptions, { previous, next }, budgetFrequency] =
+  const [
+    financials,
+    expenseCategoryNames,
+    savingsCategoryNames,
+    incomeCategoryNames,
+    recurringOptions,
+    { previous, next },
+    budgetFrequency,
+    schedule,
+  ] =
     await Promise.all([
       getCycleFinancials(cycle.id),
       getOrderedCategoryNames(userId, currentCycle.id, "EXPENSE"),
@@ -73,6 +84,7 @@ export default async function CycleHistoryPage({
       getRecurringExpenseOptions(userId),
       getAdjacentCycles(userId, cycle),
       getUserBudgetFrequency(userId),
+      getUserPaySchedule(userId),
     ]);
 
   // Historical category -> recurring-expense breakdown for this specific
@@ -112,7 +124,7 @@ export default async function CycleHistoryPage({
 
       <div className="home-header">
         <div>
-          <p className="home-greeting">{formatCycleRangeText(cycle, {}, budgetFrequency)}</p>
+          <p className="home-greeting">{formatCycleRangeText(cycle, {}, budgetFrequency, schedule)}</p>
           <div className="home-month">
             {closed ? t.history.closed : t.history.active}
             {closed && monthlyEntries && <MonthlyIncomeEntriesButton entries={monthlyEntries} />}
@@ -133,7 +145,7 @@ export default async function CycleHistoryPage({
       <div className="dashboard-section dashboard-section--plain">
         <HeroCard
           amountLeft={financials.amountLeft}
-          periodStart={cycle.periodStart}
+          timeline={cycleTimeline(cycle, budgetFrequency, schedule, nowInPanama())}
           totalExpenses={financials.totalExpenses}
           closed={closed}
           budgetFrequency={budgetFrequency}

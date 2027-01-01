@@ -11,7 +11,7 @@ description: Build/launch/drive recipe for BudgetApp (Next.js + Prisma + Postgre
 
 ## Launch
 ```bash
-npm run dev   # http://localhost:3000
+npm run dev -- -H 127.0.0.1   # http://localhost:3000, loopback only
 ```
 Root `/` redirects based on session + `User.onboardingCompletedAt`:
 unauth -> `/login`, incomplete -> `/onboarding` (resumes at first incomplete step), done -> `/dashboard`.
@@ -35,12 +35,15 @@ const browser = await chromium.launch({ channel: "chrome" });
 ```
 Before hand-writing a script, check `tests/e2e/` — `npx playwright test` (or one spec, e.g.
 `npx playwright test tests/e2e/history.spec.ts`) already drives most flows. It starts its own
-`npm run dev` (`reuseExistingServer: false`), so stop any dev server on :3000 first; DB comes
-from `.env` (local `budgetapp_dev`).
+`npm run dev` (`reuseExistingServer: false`), so stop any dev server on :3000 first; env comes
+from `.env.development.local`, then `.env` (local `budgetapp_dev`; see README "Local environment").
 **Login is Google-only** (`lib/auth.ts`). A script can't drive Google's consent screen, so
-start the server with `E2E_TEST_LOGIN=1` (Playwright's config already does) and sign in via
+start the server with `E2E_TEST_LOGIN=1 npm run dev -- -H 127.0.0.1` (Playwright's config already
+does both) and sign in via
 `signInAs(page, email)` from `tests/e2e/helpers.ts` — a test-only `e2e` credentials provider
 that creates the account on first use. It never exists without that env var, nor on Vercel.
+Always pass `-H 127.0.0.1`: `next dev` otherwise listens on every network interface. The test
+login also refuses any request whose Host isn't localhost / 127.0.0.1 / [::1] (`lib/e2e-login.ts`).
 
 Flow to drive (3 steps, no accounts step): sign in -> `/onboarding/income` (fill name +
 `#netQuincenaAmount` — **net take-home pay for one quincena, entered directly**, no

@@ -5,6 +5,7 @@ import { z } from "zod";
 // catches and what the server would have said anyway.
 export const INVALID_AMOUNT_FORMAT_MESSAGE = "Enter a valid amount (e.g. 1234.56)";
 export const AMOUNT_NOT_POSITIVE_MESSAGE = "Amount must be greater than $0";
+export const AMOUNT_NEGATIVE_MESSAGE = "Amounts can't be negative";
 
 // Up to 10 integer digits (so it can never overflow a Decimal(12,2) column)
 // plus up to 2 decimal places -- no sign, so nothing matching this can ever
@@ -23,6 +24,8 @@ const AMOUNT_FORMAT_REGEX = /^\d{1,10}(\.\d{1,2})?$/;
 export const decimalString = z
   .string()
   .trim()
+  // First, so a typed minus sign gets its own message instead of "Enter a valid amount".
+  .refine((value) => !value.startsWith("-"), AMOUNT_NEGATIVE_MESSAGE)
   .regex(AMOUNT_FORMAT_REGEX, INVALID_AMOUNT_FORMAT_MESSAGE)
   .refine((value) => Number(value) > 0, AMOUNT_NOT_POSITIVE_MESSAGE);
 
@@ -40,6 +43,7 @@ export const decimalString = z
  * guarantees non-negative on its own).
  */
 export function validateAmountFormat(value: string): string | null {
+  if (value.trim().startsWith("-")) return AMOUNT_NEGATIVE_MESSAGE;
   return AMOUNT_FORMAT_REGEX.test(value.trim()) ? null : INVALID_AMOUNT_FORMAT_MESSAGE;
 }
 

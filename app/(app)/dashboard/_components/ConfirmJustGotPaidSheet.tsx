@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useSheetVisibility } from "../../_components/useSheet";
 import { Sheet } from "../../_components/Sheet";
 import { addDays, formatCycleLabel, nowInPanama, PAY_DATE_LOOKBACK_DAYS } from "@/lib/pay-date";
 import { useT, useVocab } from "@/app/_components/LocaleProvider";
+import { previewJustGotPaidAction } from "../actions";
 
 
 /**
@@ -70,6 +71,18 @@ export function ConfirmJustGotPaidSheet({
   // matters to days-remaining/pace math downstream.
   const [payDate, setPayDate] = useState(() => formatCycleLabel(nowInPanama()));
   const [error, setError] = useState<string | null>(null);
+  // Transactions dated on or after the chosen day move to the new cycle --
+  // say how many before the user confirms.
+  const [movingCount, setMovingCount] = useState(0);
+  useEffect(() => {
+    let current = true;
+    previewJustGotPaidAction(payDate).then((result) => {
+      if (current) setMovingCount("error" in result ? 0 : result.movingCount);
+    });
+    return () => {
+      current = false;
+    };
+  }, [payDate]);
   const uid = useId();
   const dateId = `${uid}-date`;
   const errorId = `${uid}-error`;
@@ -157,6 +170,11 @@ export function ConfirmJustGotPaidSheet({
       {error && (
         <p id={errorId} className="error-text" role="alert">
           {error}
+        </p>
+      )}
+      {movingCount > 0 && !error && (
+        <p className="field-hint" role="status" style={{ marginBottom: "0.5rem" }}>
+          {t.closeQuincena.movingNote(vocab, movingCount)}
         </p>
       )}
       <button type="button" className="button sheet-submit" onClick={handleConfirm} disabled={confirmed}>

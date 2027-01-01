@@ -1,5 +1,14 @@
 import { test, expect } from "@playwright/test";
-import { signUpAndOnboard, openQuickAdd, openMoreDetails, fillCategory, fillAmount, dismissCycleSummary } from "./helpers";
+import {
+  signUpAndOnboard,
+  openQuickAdd,
+  openMoreDetails,
+  fillCategory,
+  fillAmount,
+  dismissCycleSummary,
+  startCycleDaysAgo,
+  dateYesterday,
+} from "./helpers";
 
 function daysAgoISO(n: number): string {
   const d = new Date();
@@ -12,10 +21,13 @@ test.describe("past quincenas", () => {
     page,
   }) => {
     await signUpAndOnboard(page, { netQuincenaAmount: "1000" });
+    // Spent yesterday, paid today: the expense stays in the cycle that closes.
+    await startCycleDaysAgo(page, 2);
 
     await openQuickAdd(page, "Expense");
     await fillAmount(page.getByLabel("Amount (USD)"), "50");
     await fillCategory(page, "Groceries");
+    await dateYesterday(page);
     await page.click('.sheet button[type="submit"]');
     await page.waitForSelector(".sheet-backdrop", { state: "detached" });
 

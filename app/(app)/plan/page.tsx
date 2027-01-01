@@ -5,6 +5,7 @@ import { getOrCreateDraftCycle } from "@/lib/cycles";
 import { getOrderedCategoryNames } from "@/lib/category-order";
 import { getRecurringExpensesForCycle, summarizeRecurringExpenses } from "@/lib/recurring-expenses";
 import { getGoalsWithProgress } from "@/lib/goals";
+import { getUserPaySchedule } from "@/lib/pay-schedule";
 import { RecurringSection } from "./_components/RecurringSection";
 import { GoalsSection } from "./_components/GoalsSection";
 import { getRequestLocale } from "@/lib/i18n/locale";
@@ -39,11 +40,12 @@ export default async function PlanPage({
   const t = getDictionary(await getRequestLocale());
 
   const cycle = await getOrCreateDraftCycle(userId);
-  const [recurringExpenseCategories, expenseCategoryNames, goals, savingsCategoryNames] = await Promise.all([
+  const [recurringExpenseCategories, expenseCategoryNames, goals, savingsCategoryNames, schedule] = await Promise.all([
     getRecurringExpensesForCycle(userId, cycle.id),
     getOrderedCategoryNames(userId, cycle.id, "EXPENSE"),
     getGoalsWithProgress(userId, cycle.id),
     getOrderedCategoryNames(userId, cycle.id, "SAVINGS"),
+    getUserPaySchedule(userId),
   ]);
 
   return (
@@ -51,7 +53,7 @@ export default async function PlanPage({
       <h1 className="page-title">{t.plan.title}</h1>
 
       <div className="dashboard-section dashboard-section--plain plan-section">
-        <GoalsSection goals={goals} savingsCategoryNames={savingsCategoryNames} />
+        <GoalsSection goals={goals} savingsCategoryNames={savingsCategoryNames} schedule={schedule} />
       </div>
 
       <div className="dashboard-section dashboard-section--plain plan-section">

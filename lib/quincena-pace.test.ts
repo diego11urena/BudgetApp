@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  computeCyclePace,
-  cycleEnd,
-  cycleLengthDays,
-  dueDayFallsWithinCycle,
-  monthEnd,
-  monthLengthDays,
-  nextCycleStart,
-  quincenaLengthDays,
-} from "./quincena-pace";
+import { calendarDaysBetween, computeCyclePace, monthEnd, quincenaEnd, quincenaLengthDays, type BudgetFrequency } from "./quincena-pace";
+import { dueDayInWindow, nextCycleBoundary } from "./payday-schedule";
 
 // Mirrors pay-date.ts's own panamaMidnight anchor (Panama midnight = 05:00
 // UTC, since Panama is UTC-5 year-round) so every date in this file is
@@ -46,9 +38,26 @@ describe("quincenaLengthDays", () => {
   });
 });
 
+/**
+ * computeCyclePace takes the cycle's end; these cases were written against
+ * the calendar ends (quincenaEnd / monthEnd), so they pass those in.
+ */
+function paceToCalendarEnd(input: {
+  frequency: BudgetFrequency;
+  periodStart: Date;
+  periodEnd?: Date;
+  now: Date;
+  amountLeft: number;
+  totalExpenses: number;
+}) {
+  const { frequency, ...rest } = input;
+  const calendarEnd = frequency === "MONTHLY" ? monthEnd(rest.periodStart) : quincenaEnd(rest.periodStart);
+  return computeCyclePace({ ...rest, periodEnd: rest.periodEnd ?? calendarEnd });
+}
+
 describe("computeCyclePace", () => {
   it("counts today as one of the 15 days on day 1 of the cycle, phase running", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 1),
@@ -62,7 +71,7 @@ describe("computeCyclePace", () => {
   });
 
   it("is still 'running' with exactly 2 days left, not yet 'last-day'", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 14),
@@ -74,7 +83,7 @@ describe("computeCyclePace", () => {
   });
 
   it("gives a second-half cycle in a 31-day month its real 16-day length, not a hardcoded 15", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 7, 16), // Jul 16
       now: panama(2026, 7, 16),
@@ -86,7 +95,7 @@ describe("computeCyclePace", () => {
   });
 
   it("flags the last day of the quincena as phase 'last-day', never daysRemaining 0", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 15),
@@ -105,7 +114,7 @@ describe("computeCyclePace", () => {
   // last day. "ended" is now a distinct third phase, and cycleEnd
   // surfaces the actual date that already passed.
   it("clamps to zero and reports 'ended', not 'last-day', once the cycle has run past its nominal 15 days", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 20),
@@ -119,7 +128,7 @@ describe("computeCyclePace", () => {
   });
 
   it("one day after the end is still 'ended', not some fourth state", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 16),
@@ -134,7 +143,7 @@ describe("computeCyclePace", () => {
   // quincenaLengthDays above) should end on the 28th, not a hardcoded
   // "start + 15" that would overshoot into March.
   it("ends a February second-half quincena on the 28th, not the 30th", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 2, 16),
       now: panama(2026, 2, 16),
@@ -151,7 +160,7 @@ describe("computeCyclePace", () => {
   // the date range the header shows for that same cycle.
   it("prefers an explicit periodEnd over the calendar-derived one when both exist and disagree", () => {
     const editedPeriodEnd = panama(2026, 8, 20); // 5 days later than the calendar default (Aug 15)
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       periodEnd: editedPeriodEnd,
@@ -165,20 +174,8 @@ describe("computeCyclePace", () => {
     expect(pace.phase).toBe("running");
   });
 
-  it("falls back to the calendar-derived end when periodEnd is null", () => {
-    const pace = computeCyclePace({
-      frequency: "QUINCENAL",
-      periodStart: panama(2026, 8, 1),
-      periodEnd: null,
-      now: panama(2026, 8, 1),
-      amountLeft: 750,
-      totalExpenses: 0,
-    });
-    expect(pace.cycleEnd).toEqual(panama(2026, 8, 15));
-  });
-
   it("is not over pace when spending so far is under the sustainable rate", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 5),
@@ -190,7 +187,7 @@ describe("computeCyclePace", () => {
   });
 
   it("flags over pace when spending so far exceeds the sustainable rate", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 5),
@@ -202,7 +199,7 @@ describe("computeCyclePace", () => {
   });
 
   it("is over pace whenever the balance has already gone negative", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 5),
@@ -221,14 +218,14 @@ describe("computeCyclePace", () => {
   // (revalidation/refresh) can't hide behind "well, the math might be
   // wrong too."
   it("editing the pay date backward shortens daysRemaining accordingly (matches the reported repro)", () => {
-    const before = computeCyclePace({
+    const before = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 12), // Aug 12
       now: panama(2026, 8, 13), // Aug 13
       amountLeft: 226.39,
       totalExpenses: 0,
     });
-    const afterEditingPayDateBack = computeCyclePace({
+    const afterEditingPayDateBack = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 7, 31), // Jul 31 (moved 13 days earlier)
       now: panama(2026, 8, 13), // same "today"
@@ -245,14 +242,14 @@ describe("computeCyclePace", () => {
   });
 
   it("editing the pay date forward lengthens daysRemaining accordingly", () => {
-    const before = computeCyclePace({
+    const before = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 5),
       amountLeft: 500,
       totalExpenses: 0,
     });
-    const afterEditingPayDateForward = computeCyclePace({
+    const afterEditingPayDateForward = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 5), // moved to today
       now: panama(2026, 8, 5),
@@ -264,7 +261,7 @@ describe("computeCyclePace", () => {
   });
 
   it("elapsedFraction is 1/15 on day 1 of a 15-day cycle and 1 on the last day", () => {
-    const day1 = computeCyclePace({
+    const day1 = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 1),
@@ -273,7 +270,7 @@ describe("computeCyclePace", () => {
     });
     expect(day1.elapsedFraction).toBeCloseTo(1 / 15, 4);
 
-    const lastDay = computeCyclePace({
+    const lastDay = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 15),
@@ -284,7 +281,7 @@ describe("computeCyclePace", () => {
   });
 
   it("elapsedFraction stays clamped at 1 once a stale cycle runs past its nominal end", () => {
-    const stale = computeCyclePace({
+    const stale = paceToCalendarEnd({
       frequency: "QUINCENAL",
       periodStart: panama(2026, 8, 1),
       now: panama(2026, 8, 20),
@@ -298,7 +295,7 @@ describe("computeCyclePace", () => {
   // above, so a future change can't silently regress one cadence while
   // fixing the other.
   it("MONTHLY: a full calendar month's pace, day 1", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "MONTHLY",
       periodStart: panama(2026, 8, 16), // -> ends Sep 15 (31 days)
       now: panama(2026, 8, 16),
@@ -312,7 +309,7 @@ describe("computeCyclePace", () => {
   });
 
   it("MONTHLY: elapsedFraction derives from the real ~31-day month, not a hardcoded 15", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "MONTHLY",
       periodStart: panama(2026, 8, 16),
       now: panama(2026, 8, 16),
@@ -323,7 +320,7 @@ describe("computeCyclePace", () => {
   });
 
   it("MONTHLY: clamps a Jan 31 start to Feb 28's real last day, not overflowing into March", () => {
-    const pace = computeCyclePace({
+    const pace = paceToCalendarEnd({
       frequency: "MONTHLY",
       periodStart: panama(2026, 1, 31),
       now: panama(2026, 1, 31),
@@ -334,15 +331,15 @@ describe("computeCyclePace", () => {
   });
 });
 
-describe("monthEnd / monthLengthDays", () => {
+describe("monthEnd", () => {
   it("a mid-month start ends the day before the same day next month", () => {
     expect(monthEnd(panama(2026, 8, 16))).toEqual(panama(2026, 9, 15));
-    expect(monthLengthDays(panama(2026, 8, 16))).toBe(31);
+    expect(calendarDaysBetween(panama(2026, 8, 16), monthEnd(panama(2026, 8, 16))) + 1).toBe(31);
   });
 
   it("clamps a 31st start to the following month's real last day", () => {
     expect(monthEnd(panama(2026, 1, 31))).toEqual(panama(2026, 2, 27));
-    expect(monthLengthDays(panama(2026, 1, 31))).toBe(28);
+    expect(calendarDaysBetween(panama(2026, 1, 31), monthEnd(panama(2026, 1, 31))) + 1).toBe(28);
   });
 
   it("clamps a leap-February start of the 29th correctly for a non-leap next February", () => {
@@ -351,74 +348,33 @@ describe("monthEnd / monthLengthDays", () => {
   });
 });
 
-describe("cycleEnd / cycleLengthDays dispatchers", () => {
-  it("QUINCENAL dispatches to quincenaEnd/quincenaLengthDays", () => {
-    expect(cycleEnd(panama(2026, 8, 1), "QUINCENAL")).toEqual(panama(2026, 8, 15));
-    expect(cycleLengthDays(panama(2026, 8, 1), "QUINCENAL")).toBe(15);
+// Monthly budgets must not change: the same cases the old monthly helpers
+// covered, now through lib/payday-schedule.ts.
+describe("monthly cycles through the shared schedule code", () => {
+  it("the next cycle starts the day after monthEnd", () => {
+    expect(nextCycleBoundary(panama(2026, 8, 16), "MONTHLY", null)).toEqual(panama(2026, 9, 16));
   });
 
-  it("MONTHLY dispatches to monthEnd/monthLengthDays", () => {
-    expect(cycleEnd(panama(2026, 8, 1), "MONTHLY")).toEqual(panama(2026, 8, 31));
-    expect(cycleLengthDays(panama(2026, 8, 1), "MONTHLY")).toBe(31);
-  });
-});
+  const inMonthlyCycle = (dueDay: number, start: Date) => dueDayInWindow(dueDay, start, monthEnd(start));
 
-describe("nextCycleStart", () => {
-  it("QUINCENAL: the day after quincenaEnd", () => {
-    expect(nextCycleStart(panama(2026, 8, 1), "QUINCENAL")).toEqual(panama(2026, 8, 16));
+  it("an early-month dueDay falls within the cycle", () => {
+    expect(inMonthlyCycle(3, panama(2026, 8, 16))).toBe(true);
   });
 
-  it("MONTHLY: the day after monthEnd", () => {
-    expect(nextCycleStart(panama(2026, 8, 16), "MONTHLY")).toEqual(panama(2026, 9, 16));
-  });
-});
-
-describe("dueDayFallsWithinCycle", () => {
-  // QUINCENAL regression safety: reproduces the old quincenaForDay bucket
-  // behavior exactly (day <= 15 -> first half, else second half).
-  it("QUINCENAL: a first-half dueDay falls within a first-half cycle", () => {
-    expect(dueDayFallsWithinCycle(5, panama(2026, 8, 1), "QUINCENAL")).toBe(true);
+  it("a late-month dueDay falls within the cycle", () => {
+    expect(inMonthlyCycle(28, panama(2026, 8, 16))).toBe(true);
   });
 
-  it("QUINCENAL: a first-half dueDay does NOT fall within a second-half cycle", () => {
-    expect(dueDayFallsWithinCycle(5, panama(2026, 8, 16), "QUINCENAL")).toBe(false);
+  it("dueDay 31 falls within a cycle spanning a 31-day stretch", () => {
+    expect(inMonthlyCycle(31, panama(2026, 8, 16))).toBe(true);
   });
 
-  it("QUINCENAL: a second-half dueDay falls within a second-half cycle", () => {
-    expect(dueDayFallsWithinCycle(20, panama(2026, 8, 16), "QUINCENAL")).toBe(true);
+  it("a dueDay before periodStart's own day-of-month still falls within the next month's occurrence", () => {
+    // periodStart Aug 20 -> cycle runs Aug 20-Sep 19; dueDay 5 lands on Sep 5.
+    expect(inMonthlyCycle(5, panama(2026, 8, 20))).toBe(true);
   });
 
-  it("QUINCENAL: a second-half dueDay does NOT fall within a first-half cycle", () => {
-    expect(dueDayFallsWithinCycle(20, panama(2026, 8, 1), "QUINCENAL")).toBe(false);
-  });
-
-  it("QUINCENAL: dueDay 31 falls within the second half of a 31-day month", () => {
-    expect(dueDayFallsWithinCycle(31, panama(2026, 7, 16), "QUINCENAL")).toBe(true);
-  });
-
-  // MONTHLY: every day 1-31 falls inside a single whole-month cycle --
-  // the behavior that actually motivated this rewrite (a Scheduled
-  // recurring expense must now carry into every monthly cycle, not just one bucket).
-  it("MONTHLY: an early-month dueDay falls within the cycle", () => {
-    expect(dueDayFallsWithinCycle(3, panama(2026, 8, 16), "MONTHLY")).toBe(true);
-  });
-
-  it("MONTHLY: a late-month dueDay falls within the cycle", () => {
-    expect(dueDayFallsWithinCycle(28, panama(2026, 8, 16), "MONTHLY")).toBe(true);
-  });
-
-  it("MONTHLY: dueDay 31 falls within a cycle spanning a 31-day stretch", () => {
-    expect(dueDayFallsWithinCycle(31, panama(2026, 8, 16), "MONTHLY")).toBe(true);
-  });
-
-  it("MONTHLY: a dueDay before periodStart's own day-of-month still falls within the next month's occurrence", () => {
-    // periodStart Aug 20 -> cycle runs Aug 20-Sep 19; dueDay 5 has no
-    // occurrence in that range in August (Aug 5 is before periodStart) but
-    // does in September (Sep 5).
-    expect(dueDayFallsWithinCycle(5, panama(2026, 8, 20), "MONTHLY")).toBe(true);
-  });
-
-  it("MONTHLY: a dueDay whose only occurrence in range is exactly periodStart's own day", () => {
-    expect(dueDayFallsWithinCycle(20, panama(2026, 8, 20), "MONTHLY")).toBe(true);
+  it("a dueDay whose only occurrence in range is exactly periodStart's own day", () => {
+    expect(inMonthlyCycle(20, panama(2026, 8, 20))).toBe(true);
   });
 });

@@ -17,6 +17,7 @@ export function translateValidationMessage(message: string, t: Dictionary): stri
   const map: Record<string, string> = {
     [enV.invalidAmount]: tV.invalidAmount,
     [enV.amountNotPositive]: tV.amountNotPositive,
+    [enV.amountNegative]: tV.amountNegative,
     [enV.giveItAName]: tV.giveItAName,
     [enV.amountTooLarge]: tV.amountTooLarge,
     [enV.dueDayRequiredForMonthly]: tV.dueDayRequiredForMonthly,

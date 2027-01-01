@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyCurrencyEntryKey,
   applyCurrencyKey,
+  currencyEntryDisplay,
+  currencyEntryValue,
+  type CurrencyEntry,
   centsToDecimalString,
   centsToDisplay,
   decimalStringToCents,
@@ -96,5 +100,44 @@ describe("applyCurrencyKey", () => {
   it("ignores non-digits and keeps the 12-digit cap", () => {
     expect(applyCurrencyKey(4550, "a.,", false, false)).toBe(4550);
     expect(applyCurrencyKey(999999999999, "1", false, false)).toBe(999999999991);
+  });
+});
+
+// Cents-style typing stays, but a minus sign is never silently dropped:
+// "-50" must read as a negative amount (and be refused), not as $0.50.
+describe("typing a sign", () => {
+  const type = (keys: string[]) =>
+    keys.reduce<CurrencyEntry>((state, key) => applyCurrencyEntryKey(state, key, false, true), { cents: null, negative: false });
+
+  it("1200 is still $12.00", () => {
+    expect(currencyEntryValue(type(["1", "2", "0", "0"]))).toBe("12.00");
+  });
+
+  it("-50 is negative, not $0.50", () => {
+    const state = type(["-", "5", "0"]);
+    expect(state).toEqual({ cents: 50, negative: true });
+    expect(currencyEntryValue(state)).toBe("-0.50");
+    expect(currencyEntryDisplay(state)).toBe("-0.50");
+  });
+
+  it("after a tap, a minus starts a fresh negative amount", () => {
+    const filled = type(["1", "2", "0", "0"]);
+    const next = ["5", "0"].reduce<CurrencyEntry>(
+      (state, key) => applyCurrencyEntryKey(state, key, false, true),
+      applyCurrencyEntryKey(filled, "-", true, true),
+    );
+    expect(next).toEqual({ cents: 50, negative: true });
+  });
+
+  it("a pasted '-50' is negative too", () => {
+    expect(type(["-50"])).toEqual({ cents: 50, negative: true });
+  });
+
+  it("deleting everything clears the sign; a fresh amount after a tap starts positive", () => {
+    let state = type(["-", "5"]);
+    state = applyCurrencyEntryKey(state, null, false, true);
+    expect(state).toEqual({ cents: null, negative: false });
+    state = applyCurrencyEntryKey(type(["-", "5"]), "7", true, true);
+    expect(state).toEqual({ cents: 7, negative: false });
   });
 });

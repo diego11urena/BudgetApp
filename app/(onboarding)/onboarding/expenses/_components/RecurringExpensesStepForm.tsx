@@ -34,14 +34,9 @@ export function RecurringExpensesStepForm({
 }) {
   const t = useT();
   const [state, formAction, pending] = useActionState<ExpensesFormState, FormData>(action, undefined);
-  const [rows, setRows] = useState<ExpenseItemRow[]>(() =>
-    initialItems.length > 0
-      ? initialItems.map((item) => ({ id: makeId(), ...item }))
-      : // The seeded example the spec asks for: a dated row the user
-        // types over. Its literal English name is a pre-filled VALUE, not
-        // a UI label -- whatever is submitted becomes the category name.
-        [{ id: makeId(), name: "Rent", amount: "450.00", dueDay: "1" }],
-  );
+  // Starts empty: the example is only hint text (below), never a row that
+  // would be saved as a real bill.
+  const [rows, setRows] = useState<ExpenseItemRow[]>(() => initialItems.map((item) => ({ id: makeId(), ...item })));
 
   const itemsJson = JSON.stringify(
     rows
@@ -97,6 +92,7 @@ export function RecurringExpensesStepForm({
       <input type="hidden" name="itemsJson" value={itemsJson} readOnly />
 
       <section className="expenses-step-group">
+        {rows.length === 0 && <p className="field-hint">{t.onboarding.expenses.exampleHint}</p>}
         {renderRows()}
         <AddRow onAdd={addRow} />
       </section>

@@ -1801,13 +1801,16 @@ button.line-item--link {
    plain "N days left" text this used to be (see HeroCard's own comment). */
 .hero-elapsed-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   margin-bottom: 0;
 }
 
+/* A long label ("17 days left until your next payday, Jan 25") wraps
+   under the bar instead of squeezing it. */
 .hero-elapsed-track {
-  flex: 1;
+  flex: 1 1 40%;
   height: 6px;
   border-radius: var(--radius-pill);
   background: rgba(255, 255, 255, 0.18);
@@ -1822,12 +1825,22 @@ button.line-item--link {
 }
 
 .hero-elapsed-label {
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   color: var(--color-hero-sub);
   font-family: var(--font-display);
   font-weight: 700;
+}
+
+/* "Not right? Change it": small, optional -- the hero's own sub tone, underlined so it reads as a link. */
+.hero-change-link {
+  color: var(--color-hero-sub);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
 }
 
 .hero-pace-row {

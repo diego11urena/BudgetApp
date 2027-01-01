@@ -139,6 +139,13 @@ export type Dictionary = {
     error: { title: string; body: string; retry: string };
     complete: { metaTitle: string; title: string; redirecting: (vocab: PeriodVocab) => string };
     income: {
+      /** Cents-style typing, explained: the last two digits are cents. */
+      typingHint: string;
+      /** Net pay under $100 is usually a missed "00": "Is $12.00 right?" */
+      smallAmountCheck: (amount: string) => string;
+      smallAmountYes: string;
+      /** Returns to the amount field. */
+      smallAmountFix: string;
       metaTitle: string;
       kicker: string;
       question: string;
@@ -162,6 +169,8 @@ export type Dictionary = {
       rowMeta: (dueDay: number | null) => string;
       removeAria: (name: string) => string;
       namePlaceholder: string;
+      /** Shown while the list is empty -- an example, never a saved row. */
+      exampleHint: string;
       amountPlaceholder: string;
       nameAria: string;
       dueDayAria: string;
@@ -205,6 +214,16 @@ export type Dictionary = {
     heroSafeToSpend: string;
     heroAvailableSummary: (left: string, pendingRecurring: string) => string;
     heroDaysLeft: (n: number) => string;
+    /** First cycle, no payday learned yet: just which day of the cycle it is. */
+    heroDayN: (n: number) => string;
+    /** One "I just got paid" so far (or paydays with no pattern): an estimate, never a date. */
+    heroAboutDaysLeft: (n: number) => string;
+    /** Paydays learned: an exact countdown to the next one. */
+    heroDaysUntilPayday: (n: number, date: string) => string;
+    /** The expected payday has come: a question, never closes the cycle by itself. */
+    heroDidYouGetPaid: string;
+    /** Small optional link next to the learned payday, to Profile's Paydays row. */
+    paydayChangeLink: string;
     /** Replaces heroDaysLeft once a monthly cycle has reached or passed its last day. */
     heroPeriodEnded: (vocab: PeriodVocab) => string;
     /**
@@ -259,7 +278,10 @@ export type Dictionary = {
     skip: string;
     noIncomeSource: string;
     quincenaNotFound: (vocab: PeriodVocab) => string;
-    paydayOverdue: (vocab: PeriodVocab, date: string) => string;
+    /** Banner on (and after) the expected payday, learned paydays. */
+    paydayExpected: (date: string) => string;
+    /** Same, when the payday is only estimated -- no date. */
+    paydayExpectedApprox: string;
     statIncome: string;
     statSpent: string;
     statSaved: string;
@@ -287,11 +309,14 @@ export type Dictionary = {
       whenPaid: string;
       yes: string;
       cancel: string;
+      /** Shown before confirming when a past pay date moves transactions into the new period: "2 transactions from that day on will move to your new paycheck." */
+      movingNote: (vocab: PeriodVocab, n: number) => string;
     };
     /** MONTHLY-budget only: the explicit, manually-triggered rollover -- closes the current cycle and starts the next, but (unlike closeQuincena) never asks for a paycheck amount, since MONTHLY income is logged per-paycheck via logPaycheck instead. Reuses ConfirmJustGotPaidSheet's UI via its copy-override props, and CycleClosedCard unmodified. */
     closeMonth: {
       /** Kicker: the period and how far through it the user is. */
-      kicker: (dateRange: string, day: number, total: number) => string;
+      /** total is null when there's no exact payday: "Aug 1 – · Day 9". */
+      kicker: (dateRange: string, day: number, total: number | null) => string;
       /** Title, naming the month being closed. */
       titleNamed: (periodName: string) => string;
       /** Shown when an expected paycheck was never logged. */
@@ -635,6 +660,14 @@ export type Dictionary = {
     budgetFrequency: string;
     /** IncomeFrequencyRow's own row label -- the three option labels themselves are shared via common.payFrequency. */
     payFrequency: string;
+    /** Paydays row: learned from "I just got paid", with an optional correction. */
+    paydays: string;
+    paydaysAuto: string;
+    /** "10 and 25" / "15 and last day". */
+    paydaysPattern: (first: number, second: number | "last") => string;
+    paydaysLearnedHint: (pattern: string) => string;
+    paydaysLearningHint: string;
+    paydaysCorrectedHint: string;
     devReset: {
       confirm: string;
       button: string;
@@ -770,6 +803,12 @@ export type Dictionary = {
     categoryAnomaly: (categoryName: string, amount: string) => string;
     categoryDelta: (categoryName: string, amount: string) => string;
     overBudget: (amount: string, days: number) => string;
+    /** No payday known yet -- no day count. */
+    overBudgetNoDays: (amount: string) => string;
+    /** Payday only estimated -- an approximate day count. */
+    overBudgetApprox: (amount: string, days: number) => string;
+    /** Payday only estimated -- no date. */
+    runOutOfCashApprox: (days: number) => string;
     runOutOfCash: (date: string, days: number) => string;
     onTrackPace: string;
     savingsGoalClose: (amount: string, name: string) => string;
@@ -787,6 +826,8 @@ export type Dictionary = {
     aheadOfPace: (amount: string) => string;
     streak: (cycles: number) => string;
     goalContributionBehind: (vocab: PeriodVocab, planned: string, actual: string, name: string, days: number) => string;
+    /** Payday not known yet -- no day count. */
+    goalContributionBehindNoDays: (vocab: PeriodVocab, planned: string, actual: string, name: string) => string;
   };
 
   /** Follow-up prompts an insight opens on its destination screen (see lib/insight-prompts.ts). */
@@ -871,11 +912,11 @@ export type Dictionary = {
     headingClosed: string;
     sublineDay: (day: number, total: number) => string;
     /** LIVE subline, with the period's own dates: "Oct 1 - Oct 15 · Day 12 of 15". */
-    sublineRangeDay: (dateRange: string, day: number, total: number) => string;
+    sublineRangeDay: (dateRange: string, day: number, total: number | null) => string;
     /** LIVE top headline: "You've spent $594 of $891." -- the spent figure is emphasised by the caller. */
     liveHeadlinePrefix: string;
     liveHeadlineOf: string;
-    bannerLive: (vocab: PeriodVocab, day: number, total: number, spent: string, projected: string) => string;
+    bannerLive: (vocab: PeriodVocab, day: number, total: number | null, spent: string, projected: string) => string;
     bannerClosed: (spent: string, avg: string) => string;
 
     /** Chapter 01 -- Cash flow. LIVE/CLOSED read differently ("...went" vs "...has gone so far"), per the design spec's screen 2 vs screen 3 copy. */
@@ -968,6 +1009,7 @@ export type Dictionary = {
   validations: {
     invalidAmount: string;
     amountNotPositive: string;
+    amountNegative: string;
     giveItAName: string;
     amountTooLarge: string;
     dueDayRequiredForMonthly: string;

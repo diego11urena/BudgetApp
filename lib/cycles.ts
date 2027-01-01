@@ -11,7 +11,9 @@ import {
   parsePayDate,
 } from "@/lib/pay-date";
 import { isUniqueConstraintViolation } from "@/lib/prisma-errors";
-import { cycleEnd, dueDayFallsWithinCycle, type BudgetFrequency } from "@/lib/quincena-pace";
+import type { BudgetFrequency } from "@/lib/quincena-pace";
+import { cycleTimeline, dueDayInWindow, type PaySchedule } from "@/lib/payday-schedule";
+import { getPaySchedule } from "@/lib/pay-schedule";
 import { formatFriendlyDate } from "@/lib/format";
 import type { Dictionary } from "@/lib/i18n/dictionary";
 
@@ -67,10 +69,13 @@ export function shouldCarryForwardToCycle(
   rule: { hasFixedDate: boolean; dueDay: number | null },
   newCyclePeriodStart: Date,
   budgetFrequency: BudgetFrequency,
+  schedule: PaySchedule | null,
 ): boolean {
   if (!rule.hasFixedDate) return true;
   if (rule.dueDay === null) return false;
-  return dueDayFallsWithinCycle(rule.dueDay, newCyclePeriodStart, budgetFrequency);
+  // The new cycle's bill window, as of the day it starts (see lib/payday-schedule.ts).
+  const timeline = cycleTimeline({ periodStart: newCyclePeriodStart, periodEnd: null }, budgetFrequency, schedule, newCyclePeriodStart);
+  return dueDayInWindow(rule.dueDay, timeline.start, timeline.billWindowEnd);
 }
 
 /**
@@ -575,7 +580,7 @@ export async function findCycleForDatePreferring(userId: string, date: Date, pre
  * needed for past-cycle pay-date editing, to know the valid range a new
  * periodStart can move within without overlapping a neighbor. No such
  * lookup existed before this; cycle order was only ever walked forward
- * (nextQuincenaStart) or resolved by date (findCycleForDate).
+ * or resolved by date (findCycleForDate).
  */
 export async function getAdjacentCycles(
   userId: string,
@@ -623,6 +628,69 @@ export async function getAdjacentClosedCycles(
     }),
   ]);
   return { previous, next };
+}
+
+/**
+ * Moves `fromCycleId`'s transactions dated within `occurredAt` to
+ * `toCycleId` -- shared by the pay-date edit and a late "I just got paid",
+ * so both keep every transaction in the cycle its date belongs to (see
+ * findCycleForDate). A moved bill payment keeps counting as paid: the
+ * target cycle gets the bill if it doesn't have it yet, and a one-time bill
+ * with no payment left behind leaves the source cycle along with it.
+ * Returns how many transactions moved.
+ */
+export async function moveTransactionsBetweenCycles(
+  db: Db,
+  params: { fromCycleId: string; toCycleId: string; occurredAt: { gte: Date; lt?: Date } },
+): Promise<number> {
+  const { fromCycleId, toCycleId, occurredAt } = params;
+  const linked = await db.cycleTransaction.findMany({
+    where: { cycleId: fromCycleId, occurredAt, recurringExpenseId: { not: null } },
+    select: { recurringExpense: true },
+    distinct: ["recurringExpenseId"],
+  });
+  const { count } = await db.cycleTransaction.updateMany({
+    where: { cycleId: fromCycleId, occurredAt },
+    data: { cycleId: toCycleId },
+  });
+
+  for (const { recurringExpense: bill } of linked) {
+    if (!bill) continue;
+    const sourceSnapshot = await db.cycleRecurringExpense.findUnique({
+      where: { cycleId_recurringExpenseId: { cycleId: fromCycleId, recurringExpenseId: bill.id } },
+    });
+    await db.cycleRecurringExpense.upsert({
+      where: { cycleId_recurringExpenseId: { cycleId: toCycleId, recurringExpenseId: bill.id } },
+      create: { cycleId: toCycleId, recurringExpenseId: bill.id, targetAmount: sourceSnapshot?.targetAmount ?? bill.amount },
+      update: {},
+    });
+    if (!bill.recurring && sourceSnapshot) {
+      const paymentsLeft = await db.cycleTransaction.count({ where: { cycleId: fromCycleId, recurringExpenseId: bill.id } });
+      if (paymentsLeft === 0) await db.cycleRecurringExpense.delete({ where: { id: sourceSnapshot.id } });
+    }
+    await recomputeCategoryBudgetGoal(db, toCycleId, bill.categoryId);
+    await recomputeCategoryBudgetGoal(db, fromCycleId, bill.categoryId);
+  }
+  return count;
+}
+
+/**
+ * How many transactions "I just got paid" with this pay date would move
+ * into the new cycle -- shown before the user confirms. Same clamp and
+ * range closeCycleAndStartNext uses, so the two can't disagree.
+ */
+export function countTransactionsMovingOnClose(
+  cycle: Pick<BudgetCycle, "id" | "periodStart">,
+  payDate: Date,
+): Promise<number> {
+  return prisma.cycleTransaction.count({
+    where: { cycleId: cycle.id, occurredAt: { gte: closePayDate(cycle, payDate) } },
+  });
+}
+
+/** A pay date before the cycle began would end it before its start -- clamp to the start. */
+function closePayDate(cycle: Pick<BudgetCycle, "periodStart">, payDate: Date): Date {
+  return payDate.getTime() < cycle.periodStart.getTime() ? cycle.periodStart : payDate;
 }
 
 export interface PayDateChangeAssessment {
@@ -739,9 +807,9 @@ export async function assessPayDateChange(
  * month boundary) — for confirmation-message copy naming a cycle's actual
  * date range. Uses the real stored periodEnd for a closed cycle (set at
  * close time to whatever the next cycle's periodStart was) rather than
- * quincenaEnd's calendar-idealized value, which can diverge once pay
- * dates have been edited; falls back to quincenaEnd for an open cycle,
- * which has no periodEnd yet.
+ * a calendar guess; an open cycle gets its end from cycleTimeline
+ * (lib/payday-schedule.ts), or is open-ended ("Aug 1 –") when the
+ * payday isn't known yet.
  *
  * `includeYear: false` (e.g. a page header naming the current, obviously-
  * this-year cycle — "Aug 11–25" rather than "Aug 11–25, 2026") drops the
@@ -759,14 +827,23 @@ export async function assessPayDateChange(
  */
 export function formatCycleRangeText(
   cycle: Pick<BudgetCycle, "periodStart" | "periodEnd">,
-  options: { includeYear?: boolean } = {},
-  // Defaults to QUINCENAL (today's only cadence) so every not-yet-updated
-  // caller keeps its current behavior -- only matters for a still-open
-  // cycle (periodEnd null); a closed cycle always uses its real periodEnd.
-  budgetFrequency: BudgetFrequency = "QUINCENAL",
+  options: { includeYear?: boolean },
+  budgetFrequency: BudgetFrequency,
+  // Only matters for a still-open cycle: with no known payday yet its end
+  // isn't a real date, so it reads open-ended ("Jan 8 –").
+  schedule: PaySchedule | null,
 ): string {
   const { includeYear = true } = options;
-  const end = cycle.periodEnd ?? cycleEnd(cycle.periodStart, budgetFrequency);
+  const timeline = cycleTimeline(cycle, budgetFrequency, schedule, cycle.periodStart);
+  if (!timeline.hasExactEnd) {
+    return `${cycle.periodStart.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      ...(includeYear ? { year: "numeric" } : {}),
+      timeZone: "America/Panama",
+    })} –`;
+  }
+  const end = timeline.end;
   const startParts = panamaDateParts(cycle.periodStart);
   const endParts = panamaDateParts(end);
   const dateOpts: Intl.DateTimeFormatOptions = includeYear
@@ -831,6 +908,8 @@ export function getClosedCycles(userId: string, limit = 20) {
 export interface CloseCycleResult {
   closedCycle: BudgetCycle;
   newCycle: BudgetCycle;
+  /** Transactions dated on or after the pay date, moved into the new cycle. */
+  movedCount: number;
 }
 
 /**
@@ -838,9 +917,10 @@ export interface CloseCycleResult {
  * current open cycle and starts the next one, carrying forward the
  * recurring setup (fixed-expense and savings targets, and -- only when
  * carryIncomeForward is true -- income) so the user never has to redo
- * onboarding-style setup for a new cycle. Logged transactions do NOT
- * carry forward — the closed cycle keeps its own transaction history
- * forever, exactly as it was.
+ * onboarding-style setup for a new cycle. Logged transactions stay with
+ * the closed cycle -- except any dated on or after the pay date (a late
+ * tap with the real, earlier date picked), which belong to the new cycle
+ * and move there (moveTransactionsBetweenCycles).
  *
  * payDate anchors the new cycle's periodStart (and the old cycle's
  * periodEnd) — defaults to now, but the caller can pass an actual past pay
@@ -873,10 +953,11 @@ export async function closeCycleAndStartNext(
   // start and overlap the previous cycle -- the close sheet's min already
   // prevents it, this is the backstop (a tampered request, or a same-day
   // close where periodStart carries a time of day past the midnight payDate).
-  if (payDate.getTime() < currentCycle.periodStart.getTime()) payDate = currentCycle.periodStart;
+  payDate = closePayDate(currentCycle, payDate);
 
   let closedCycle: BudgetCycle;
   let newCycle: BudgetCycle;
+  let movedCount = 0;
   try {
     const result = await prisma.$transaction(async (tx) => {
       // Read once, up front, so the savings-goal carry-forward loop below
@@ -915,6 +996,8 @@ export async function closeCycleAndStartNext(
       // still work exactly this way today (the Goals tab has no concept of
       // individual recurring expenses). EXPENSE categories moved to the
       // RecurringExpense model -- see carryForwardRecurringExpenses.
+      // Read after the new cycle exists, so this close's own pay date counts.
+      const schedule = await getPaySchedule(tx, userId);
       const previousSavingsGoals = await tx.cycleBudgetGoal.findMany({
         where: { cycleId: closed.id, expenseCategory: { recurring: true, type: "SAVINGS" } },
         include: { expenseCategory: true },
@@ -922,7 +1005,7 @@ export async function closeCycleAndStartNext(
 
       for (const goal of previousSavingsGoals) {
         const rule = { hasFixedDate: goal.expenseCategory.frequency === "MONTHLY", dueDay: goal.expenseCategory.dueDay };
-        if (!shouldCarryForwardToCycle(rule, created.periodStart, user.budgetFrequency)) continue;
+        if (!shouldCarryForwardToCycle(rule, created.periodStart, user.budgetFrequency, schedule)) continue;
 
         // upsert, not create: makes this idempotent against a retry of this
         // transaction, so a rule can never end up with two CycleBudgetGoal
@@ -942,10 +1025,17 @@ export async function closeCycleAndStartNext(
 
       await carryForwardRecurringExpenses(tx, userId, created.id);
 
-      return { closed, created };
+      const moved = await moveTransactionsBetweenCycles(tx, {
+        fromCycleId: closed.id,
+        toCycleId: created.id,
+        occurredAt: { gte: payDate },
+      });
+
+      return { closed, created, moved };
     });
     closedCycle = result.closed;
     newCycle = result.created;
+    movedCount = result.moved;
   } catch (error) {
     if (!isUniqueConstraintViolation(error)) throw error;
     // Lost the race to a concurrent "I just got paid" on the same draft
@@ -965,5 +1055,5 @@ export async function closeCycleAndStartNext(
     newCycle = reReadNew;
   }
 
-  return { closedCycle, newCycle };
+  return { closedCycle, newCycle, movedCount };
 }

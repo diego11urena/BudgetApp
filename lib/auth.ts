@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { seedDefaultIncomeCategories } from "@/lib/categories";
 import { isUniqueConstraintViolation } from "@/lib/prisma-errors";
 import { LOCALE_COOKIE, getRequestLocale } from "@/lib/i18n/locale";
+import { authorizeE2eLogin } from "@/lib/e2e-login";
 
 const userSelect = { id: true, locale: true, termsAcceptedAt: true } as const;
 
@@ -97,7 +98,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           Credentials({
             id: "e2e",
             credentials: { email: {} },
-            authorize: (c) => (typeof c.email === "string" ? { email: c.email, name: "E2E Tester" } : null),
+            authorize: authorizeE2eLogin,
           }),
         ]
       : []),

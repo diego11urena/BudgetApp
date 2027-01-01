@@ -132,6 +132,10 @@ export const en: Dictionary = {
       redirecting: (vocab) => `Taking you to your dashboard for ${vocab.thisPeriod}.`,
     },
     income: {
+      typingHint: "Type the cents too: 120000 is $1,200.00.",
+      smallAmountCheck: (amount) => `Is ${amount} right?`,
+      smallAmountYes: "Yes, continue",
+      smallAmountFix: "Fix it",
       metaTitle: "Income",
       kicker: "Income",
       question: "What's your income?",
@@ -152,6 +156,7 @@ export const en: Dictionary = {
       rowMeta: (dueDay) => (dueDay ? `Day ${dueDay} of the month` : "No set date"),
       removeAria: (name) => `Remove ${name || "expense"}`,
       namePlaceholder: "Name",
+      exampleHint: "For example: Rent, $450, day 1",
       amountPlaceholder: "$ Amount",
       nameAria: "Name",
       dueDayAria: "Charge date",
@@ -195,6 +200,11 @@ export const en: Dictionary = {
     heroSafeToSpend: "Safe to spend",
     heroAvailableSummary: (left, pendingRecurring) => `${left} available · ${pendingRecurring} in unpaid recurring expenses`,
     heroDaysLeft: (n) => `${n} ${plural(n, "day", "days")} left`,
+    heroDayN: (n) => `Day ${n}`,
+    heroAboutDaysLeft: (n) => `About ${n} ${plural(n, "day", "days")} left`,
+    heroDaysUntilPayday: (n, date) => `${n} ${plural(n, "day", "days")} left until your next payday, ${date}`,
+    heroDidYouGetPaid: "Did you get paid?",
+    paydayChangeLink: "Not right? Change it",
     heroPeriodEnded: (vocab) => `${capitalize(vocab.noun)} ended`,
     heroSecondPaycheckIn: (days) =>
       days === 0
@@ -238,7 +248,8 @@ export const en: Dictionary = {
     skip: "Skip",
     noIncomeSource: "No income source found yet — complete onboarding first.",
     quincenaNotFound: (vocab) => `${capitalize(vocab.noun)} not found`,
-    paydayOverdue: (vocab, date) => `Your ${vocab.noun} ended ${date} — did you get paid?`,
+    paydayExpected: (date) => `Payday was expected ${date} — did you get paid?`,
+    paydayExpectedApprox: "It's about payday — did you get paid?",
     statIncome: "Income",
     statSpent: "Spent",
     statSaved: "Saved",
@@ -266,9 +277,11 @@ export const en: Dictionary = {
       whenPaid: "When did you get paid?",
       yes: "Yes, I got paid",
       cancel: "Cancel",
+      movingNote: (vocab, n) =>
+        `${n} ${plural(n, "transaction", "transactions")} from that day on will move to your new ${vocab.noun}.`,
     },
     closeMonth: {
-      kicker: (dateRange, day, total) => `${dateRange} · Day ${day} of ${total}`,
+      kicker: (dateRange, day, total) => `${dateRange} · Day ${day}${total === null ? "" : ` of ${total}`}`,
       titleNamed: (periodName) => `Close ${periodName}?`,
       missingPaycheck: "Your second paycheck isn't logged yet.",
       missingPaycheckAction: "Log it",
@@ -587,6 +600,12 @@ export const en: Dictionary = {
     language: "Language",
     budgetFrequency: "Budget frequency",
     payFrequency: "Pay frequency",
+    paydays: "Paydays",
+    paydaysAuto: "Learn automatically",
+    paydaysPattern: (first, second) => (second === "last" ? `${first} and last day` : `${first} and ${second}`),
+    paydaysLearnedHint: (pattern) => `Learned from when you tap “I just got paid”: ${pattern}.`,
+    paydaysLearningHint: "Learned from when you tap “I just got paid”, after a couple of paydays.",
+    paydaysCorrectedHint: "Set by you. Choose “Learn automatically” to go back.",
     devReset: {
       confirm:
         "This permanently deletes your CURRENT cycle — every transaction, income entry, and budget/goal target logged in it — and sends you back to onboarding. This cannot be undone. Continue?",
@@ -718,6 +737,11 @@ export const en: Dictionary = {
     categoryAnomaly: (categoryName, amount) => `${categoryName} spending is up ${amount} vs your recent average.`,
     categoryDelta: (categoryName, amount) => `${categoryName} spending is up ${amount} vs last cycle.`,
     overBudget: (amount, days) => `You're ${amount} over budget this cycle so far, with ${days} ${plural(days, "day", "days")} left.`,
+    overBudgetNoDays: (amount) => `You're ${amount} over budget this cycle so far.`,
+    overBudgetApprox: (amount, days) =>
+      `You're ${amount} over budget this cycle so far, with about ${days} ${plural(days, "day", "days")} left.`,
+    runOutOfCashApprox: (days) =>
+      `At your current pace you'll run out of cash in about ${days} ${plural(days, "day", "days")}, before your next payday.`,
     runOutOfCash: (date, days) =>
       `At your current pace you'll run out of cash around ${date} — ${days} ${plural(days, "day", "days")} before your next payday.`,
     onTrackPace: "You're spending at a sustainable pace to make it to your next payday.",
@@ -736,6 +760,8 @@ export const en: Dictionary = {
     streak: (cycles) => `${cycles} cycles in a row under your usual spending.`,
     goalContributionBehind: (vocab, planned, actual, name, days) =>
       `You planned ${planned} for ${name} ${vocab.thisPeriod} — only ${actual} logged so far, with ${days} ${plural(days, "day", "days")} left.`,
+    goalContributionBehindNoDays: (vocab, planned, actual, name) =>
+      `You planned ${planned} for ${name} ${vocab.thisPeriod} — only ${actual} logged so far.`,
   },
 
   insightPrompts: {
@@ -817,11 +843,11 @@ export const en: Dictionary = {
     headingLive: (vocab, periodName) => capitalize(periodName),
     headingClosed: "Where it went",
     sublineDay: (day, total) => `Day ${day} of ${total}`,
-    sublineRangeDay: (dateRange, day, total) => `${dateRange} · Day ${day} of ${total}`,
+    sublineRangeDay: (dateRange, day, total) => `${dateRange} · Day ${day}${total === null ? "" : ` of ${total}`}`,
     liveHeadlinePrefix: "You've spent",
     liveHeadlineOf: "of",
     bannerLive: (vocab, day, total, spent, projected) =>
-      `Day ${day} of ${total} · ${spent} spent · on pace for ${projected}`,
+      `Day ${day}${total === null ? "" : ` of ${total}`} · ${spent} spent · on pace for ${projected}`,
     bannerClosed: (spent, avg) =>
       `Same point last cycle: ${spent} vs your ${avg} average`,
 
@@ -880,6 +906,7 @@ export const en: Dictionary = {
   validations: {
     invalidAmount: "Enter a valid amount (e.g. 1234.56)",
     amountNotPositive: "Amount must be greater than $0",
+    amountNegative: "Amounts can't be negative",
     giveItAName: "Give it a name",
     amountTooLarge: "Amount is too large",
     dueDayRequiredForMonthly: "Pick a due day for a monthly expense",
