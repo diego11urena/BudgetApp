@@ -162,6 +162,8 @@ export type Dictionary = {
       rowMeta: (dueDay: number | null) => string;
       removeAria: (name: string) => string;
       namePlaceholder: string;
+      /** Shown while the list is empty -- an example, never a saved row. */
+      exampleHint: string;
       amountPlaceholder: string;
       nameAria: string;
       dueDayAria: string;

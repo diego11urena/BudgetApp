@@ -29,6 +29,8 @@ export async function signUpAndOnboard(
      * there's no way to onboard Monthly pay + Quincenal budget, by design.
      */
     payFrequency?: "MONTHLY" | "SEMIMONTHLY";
+    /** Stop on an onboarding step instead of finishing (for specs about that step). */
+    stopAt?: "income" | "expenses";
   } = {},
 ): Promise<{ email: string }> {
   const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
@@ -50,6 +52,7 @@ export async function signUpAndOnboard(
   await signInAs(page, email);
   await page.goto("/", { waitUntil: "commit" });
   await page.waitForURL(/onboarding\/income/, { timeout: 60_000, waitUntil: "commit" });
+  if (opts.stopAt === "income") return { email };
 
   // Pay frequency is asked first (its own picker), and choosing Monthly
   // pay force-selects Monthly budget frequency on its own -- clicking
@@ -68,13 +71,9 @@ export async function signUpAndOnboard(
   await fillAmount(page.getByLabel(/Net pay per/), opts.netQuincenaAmount ?? "1000");
   await page.click('button[type="submit"]');
   await page.waitForURL(/onboarding\/expenses/, { timeout: 60_000, waitUntil: "commit" });
+  if (opts.stopAt === "expenses") return { email };
 
-  // RecurringExpensesStepForm seeds one example row ("Rent · $450.00 ·
-  // due day 1") -- removed here so this default flow still lands on a
-  // clean, recurring-expense-free account, matching what every other spec
-  // in this suite (not specifically testing recurring expenses) already
-  // assumes.
-  await page.click(".expenses-step-row-remove");
+  // The step starts empty, so continuing lands on a recurring-expense-free account.
   await page.click('button:has-text("Continue")');
   await page.waitForURL(/onboarding\/goal/, { timeout: 60_000, waitUntil: "commit" });
 

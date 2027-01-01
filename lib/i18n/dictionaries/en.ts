@@ -152,6 +152,7 @@ export const en: Dictionary = {
       rowMeta: (dueDay) => (dueDay ? `Day ${dueDay} of the month` : "No set date"),
       removeAria: (name) => `Remove ${name || "expense"}`,
       namePlaceholder: "Name",
+      exampleHint: "For example: Rent, $450, day 1",
       amountPlaceholder: "$ Amount",
       nameAria: "Name",
       dueDayAria: "Charge date",
