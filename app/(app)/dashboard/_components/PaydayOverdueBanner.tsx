@@ -1,7 +1,8 @@
 import { formatFriendlyDate } from "@/lib/format";
 import { HeroCardActions } from "./HeroCardActions";
 import { getRequestLocale } from "@/lib/i18n/locale";
-import { getDictionary } from "@/lib/i18n/get-dictionary";
+import { getDictionary, resolveVocab } from "@/lib/i18n/get-dictionary";
+import type { BudgetFrequency } from "@/lib/quincena-pace";
 
 /**
  * Auto-detects a stale cycle by expected date (fix-list batch 11.5,
@@ -25,25 +26,26 @@ import { getDictionary } from "@/lib/i18n/get-dictionary";
  * instant justGotPaidAction succeeds.
  */
 export async function PaydayOverdueBanner({
-  expectedPayday,
+  cycleEndDate,
   cycleStartDate,
   isOverdue,
+  budgetFrequency,
 }: {
-  /** The learned payday; null when it's only estimated (no date is shown then). */
-  expectedPayday: Date | null;
+  cycleEndDate: Date;
   cycleStartDate: string;
   isOverdue: boolean;
+  budgetFrequency: BudgetFrequency;
 }) {
   const locale = await getRequestLocale();
-  const t = getDictionary(locale).dashboard;
+  const dict = getDictionary(locale);
+  const t = dict.dashboard;
+  const vocab = resolveVocab(dict, budgetFrequency);
   return (
     <HeroCardActions
       variant="banner"
       showBanner={isOverdue}
       cycleStartDate={cycleStartDate}
-      bannerLabel={
-        expectedPayday ? t.paydayExpected(formatFriendlyDate(expectedPayday, locale)) : t.paydayExpectedApprox
-      }
+      bannerLabel={t.paydayOverdue(vocab, formatFriendlyDate(cycleEndDate, locale))}
     />
   );
 }

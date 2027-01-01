@@ -2,9 +2,7 @@ import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { findMatchSuggestion, type MatchCandidateTransaction } from "@/lib/recurring-expense-matching";
 import { getRecurringExpensePaymentStatus, type RecurringExpensePaymentStatus } from "@/lib/recurring-expense-status";
-import { cycleTimeline, dueDayInWindow } from "@/lib/payday-schedule";
-import { getUserPaySchedule } from "@/lib/pay-schedule";
-import { nowInPanama } from "@/lib/pay-date";
+import { dueDayFallsWithinCycle } from "@/lib/quincena-pace";
 
 export interface RecurringExpenseWithStatus {
   id: string;
@@ -122,22 +120,19 @@ export function summarizeRecurringExpenses(categories: CategoryWithRecurringExpe
 export async function getRecurringExpensesForCycle(
   userId: string,
   cycleId: string,
-  // `now` defaults to today -- overridable for tests (an open cycle's bill window reaches today).
-  options: { computeSuggestions?: boolean; now?: Date } = {},
+  options: { computeSuggestions?: boolean } = {},
 ): Promise<CategoryWithRecurringExpenses[]> {
-  const { computeSuggestions = true, now = nowInPanama() } = options;
-  const [snapshots, cycle, user, schedule] = await Promise.all([
+  const { computeSuggestions = true } = options;
+  const [snapshots, cycle, user] = await Promise.all([
     prisma.cycleRecurringExpense.findMany({
       where: { cycleId, recurringExpense: { userId } },
       include: { recurringExpense: { include: { category: true } } },
       orderBy: { recurringExpense: { createdAt: "asc" } },
     }),
-    prisma.budgetCycle.findUniqueOrThrow({ where: { id: cycleId }, select: { periodStart: true, periodEnd: true } }),
+    prisma.budgetCycle.findUniqueOrThrow({ where: { id: cycleId }, select: { periodStart: true } }),
     prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { budgetFrequency: true } }),
-    getUserPaySchedule(userId),
   ]);
   if (snapshots.length === 0) return [];
-  const timeline = cycleTimeline(cycle, user.budgetFrequency, schedule, now);
 
   const recurringExpenseIds = snapshots.map((s) => s.recurringExpenseId);
   const categoryIds = [...new Set(snapshots.map((s) => s.recurringExpense.categoryId))];
@@ -236,7 +231,7 @@ export async function getRecurringExpensesForCycle(
 
     const dueDay = recurringExpense.dueDay;
     const chargedThisCycle =
-      dueDay === null || actual > 0 || dueDayInWindow(dueDay, timeline.start, timeline.billWindowEnd);
+      dueDay === null || actual > 0 || dueDayFallsWithinCycle(dueDay, cycle.periodStart, user.budgetFrequency);
 
     const entry = categoriesMap.get(category.id)!;
     if (chargedThisCycle) {

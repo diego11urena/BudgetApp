@@ -1,5 +1,4 @@
-import type { BudgetFrequency } from "./quincena-pace";
-import { nextCycleBoundary, type PaySchedule } from "./payday-schedule";
+import { nextCycleStart, type BudgetFrequency } from "./quincena-pace";
 import { nowInPanama } from "./pay-date";
 
 export interface GoalProjection {
@@ -25,11 +24,15 @@ export function computeGoalProjection(input: {
   lifetimeTargetAmount: number;
   currentCycleRecurringAmount: number | null;
   now?: Date;
-  frequency: BudgetFrequency;
-  /** Learned paydays (lib/pay-schedule.ts); null for a monthly budget. */
-  schedule: PaySchedule | null;
+  // Defaults to QUINCENAL (today's only cadence) so every not-yet-updated
+  // caller keeps its current behavior -- callers without the user's real
+  // setting in scope yet (e.g. onboarding's own cadence-picker step, Plan's
+  // GoalRow before Phase 4 wires budgetFrequency through LocaleProvider) fall
+  // back to this rather than needing an extra prop-drilled value they can't
+  // supply correctly yet.
+  frequency?: BudgetFrequency;
 }): GoalProjection {
-  const { savedSoFar, lifetimeTargetAmount, currentCycleRecurringAmount, frequency, schedule } = input;
+  const { savedSoFar, lifetimeTargetAmount, currentCycleRecurringAmount, frequency = "QUINCENAL" } = input;
   const now = input.now ?? nowInPanama();
 
   const remaining = Math.max(lifetimeTargetAmount - savedSoFar, 0);
@@ -42,11 +45,14 @@ export function computeGoalProjection(input: {
   }
 
   const cyclesNeeded = Math.ceil(remaining / currentCycleRecurringAmount);
-  // Walks forward through cyclesNeeded real cycles: the learned paydays
-  // when known, else 15 days at a time (a monthly budget: calendar months).
+  // Walks forward through cyclesNeeded *real* cycles (13-16 days each for
+  // QUINCENAL, ~28-31 for MONTHLY, depending on where each one falls in the
+  // calendar) instead of a flat step per cycle — the same fix as
+  // lib/quincena-pace.ts, reusing its boundary logic so the two can't
+  // quietly disagree.
   let etaDate = new Date(now);
   for (let i = 0; i < cyclesNeeded; i++) {
-    etaDate = nextCycleBoundary(etaDate, frequency, schedule);
+    etaDate = nextCycleStart(etaDate, frequency);
   }
 
   return { remaining, percentage, isComplete, cyclesNeeded, etaDate };

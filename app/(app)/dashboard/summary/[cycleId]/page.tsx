@@ -4,7 +4,6 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getCycleFinancials, summarizeCycleFinancials } from "@/lib/cycle-financials";
 import { getClosedCycles, getUserBudgetFrequency, formatCycleRangeText } from "@/lib/cycles";
-import { getUserPaySchedule } from "@/lib/pay-schedule";
 import { formatMonthLabel } from "@/lib/format";
 import { getRequestLocale } from "@/lib/i18n/locale";
 import { getRecurringExpensesForCycle } from "@/lib/recurring-expenses";
@@ -112,18 +111,17 @@ export default async function SummaryPage({ params }: { params: Promise<{ cycleI
   // restate the month's own first and last day. A quincena has no such
   // name, so it keeps the range.
   const locale = await getRequestLocale();
-  const schedule = await getUserPaySchedule(userId);
   const cycleRangeText =
     budgetFrequency === "MONTHLY"
       ? formatMonthLabel(cycle.periodStart, locale)
-      : formatCycleRangeText(cycle, { includeYear: false }, budgetFrequency, schedule);
+      : formatCycleRangeText(cycle, { includeYear: false }, budgetFrequency);
 
   return (
     <SummaryScreen
       cycleId={cycle.id}
       cycleRangeText={cycleRangeText}
       nextCycleRangeText={
-        nextCycle ? formatCycleRangeText(nextCycle, { includeYear: false }, budgetFrequency, schedule) : null
+        nextCycle ? formatCycleRangeText(nextCycle, { includeYear: false }, budgetFrequency) : null
       }
       financials={financials}
       goalsWithProgress={goalsWithProgress}

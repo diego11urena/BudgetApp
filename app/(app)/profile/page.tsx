@@ -11,8 +11,6 @@ import { DeleteAccountButton } from "./_components/DeleteAccountButton";
 import { ThemeRow } from "./_components/ThemeRow";
 import { LanguageRow } from "./_components/LanguageRow";
 import { PayAndBudgetFrequencyRows } from "./_components/PayAndBudgetFrequencyRows";
-import { PaydaysRow } from "./_components/PaydaysRow";
-import { getUserPaySchedule } from "@/lib/pay-schedule";
 import { signOutAction } from "./actions";
 import { resetOnboardingAction } from "./dev-actions";
 import type { ThemePreferenceValue } from "@/lib/theme";
@@ -41,7 +39,7 @@ export default async function ProfilePage({
   const locale = await getRequestLocale();
   const t = getDictionary(locale);
 
-  const [user, gmailConnection, pastCycleCount, schedule] = await Promise.all([
+  const [user, gmailConnection, pastCycleCount] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -59,7 +57,6 @@ export default async function ProfilePage({
       select: { googleEmail: true, lastSyncedAt: true, lastSyncError: true },
     }),
     prisma.budgetCycle.count({ where: { userId, status: "CLOSED" } }),
-    getUserPaySchedule(userId),
   ]);
 
   const initial = user?.name?.trim().charAt(0).toUpperCase() || "?";
@@ -135,8 +132,6 @@ export default async function ProfilePage({
             initialPayFrequency={initialPayFrequency}
             initialBudgetFrequency={initialBudgetFrequency}
           />
-          {/* Quincena budgets only -- a monthly budget has no learned paydays (schedule null). */}
-          {schedule && <PaydaysRow schedule={schedule} />}
         </div>
       </section>
 

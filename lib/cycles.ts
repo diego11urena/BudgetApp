@@ -11,9 +11,7 @@ import {
   parsePayDate,
 } from "@/lib/pay-date";
 import { isUniqueConstraintViolation } from "@/lib/prisma-errors";
-import type { BudgetFrequency } from "@/lib/quincena-pace";
-import { cycleTimeline, dueDayInWindow, type PaySchedule } from "@/lib/payday-schedule";
-import { getPaySchedule } from "@/lib/pay-schedule";
+import { cycleEnd, dueDayFallsWithinCycle, type BudgetFrequency } from "@/lib/quincena-pace";
 import { formatFriendlyDate } from "@/lib/format";
 import type { Dictionary } from "@/lib/i18n/dictionary";
 
@@ -69,13 +67,10 @@ export function shouldCarryForwardToCycle(
   rule: { hasFixedDate: boolean; dueDay: number | null },
   newCyclePeriodStart: Date,
   budgetFrequency: BudgetFrequency,
-  schedule: PaySchedule | null,
 ): boolean {
   if (!rule.hasFixedDate) return true;
   if (rule.dueDay === null) return false;
-  // The new cycle's bill window, as of the day it starts (see lib/payday-schedule.ts).
-  const timeline = cycleTimeline({ periodStart: newCyclePeriodStart, periodEnd: null }, budgetFrequency, schedule, newCyclePeriodStart);
-  return dueDayInWindow(rule.dueDay, timeline.start, timeline.billWindowEnd);
+  return dueDayFallsWithinCycle(rule.dueDay, newCyclePeriodStart, budgetFrequency);
 }
 
 /**
@@ -580,7 +575,7 @@ export async function findCycleForDatePreferring(userId: string, date: Date, pre
  * needed for past-cycle pay-date editing, to know the valid range a new
  * periodStart can move within without overlapping a neighbor. No such
  * lookup existed before this; cycle order was only ever walked forward
- * or resolved by date (findCycleForDate).
+ * (nextQuincenaStart) or resolved by date (findCycleForDate).
  */
 export async function getAdjacentCycles(
   userId: string,
@@ -807,9 +802,9 @@ export async function assessPayDateChange(
  * month boundary) — for confirmation-message copy naming a cycle's actual
  * date range. Uses the real stored periodEnd for a closed cycle (set at
  * close time to whatever the next cycle's periodStart was) rather than
- * a calendar guess; an open cycle gets its end from cycleTimeline
- * (lib/payday-schedule.ts), or is open-ended ("Aug 1 –") when the
- * payday isn't known yet.
+ * quincenaEnd's calendar-idealized value, which can diverge once pay
+ * dates have been edited; falls back to quincenaEnd for an open cycle,
+ * which has no periodEnd yet.
  *
  * `includeYear: false` (e.g. a page header naming the current, obviously-
  * this-year cycle — "Aug 11–25" rather than "Aug 11–25, 2026") drops the
@@ -827,23 +822,14 @@ export async function assessPayDateChange(
  */
 export function formatCycleRangeText(
   cycle: Pick<BudgetCycle, "periodStart" | "periodEnd">,
-  options: { includeYear?: boolean },
-  budgetFrequency: BudgetFrequency,
-  // Only matters for a still-open cycle: with no known payday yet its end
-  // isn't a real date, so it reads open-ended ("Jan 8 –").
-  schedule: PaySchedule | null,
+  options: { includeYear?: boolean } = {},
+  // Defaults to QUINCENAL (today's only cadence) so every not-yet-updated
+  // caller keeps its current behavior -- only matters for a still-open
+  // cycle (periodEnd null); a closed cycle always uses its real periodEnd.
+  budgetFrequency: BudgetFrequency = "QUINCENAL",
 ): string {
   const { includeYear = true } = options;
-  const timeline = cycleTimeline(cycle, budgetFrequency, schedule, cycle.periodStart);
-  if (!timeline.hasExactEnd) {
-    return `${cycle.periodStart.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      ...(includeYear ? { year: "numeric" } : {}),
-      timeZone: "America/Panama",
-    })} –`;
-  }
-  const end = timeline.end;
+  const end = cycle.periodEnd ?? cycleEnd(cycle.periodStart, budgetFrequency);
   const startParts = panamaDateParts(cycle.periodStart);
   const endParts = panamaDateParts(end);
   const dateOpts: Intl.DateTimeFormatOptions = includeYear
@@ -996,8 +982,6 @@ export async function closeCycleAndStartNext(
       // still work exactly this way today (the Goals tab has no concept of
       // individual recurring expenses). EXPENSE categories moved to the
       // RecurringExpense model -- see carryForwardRecurringExpenses.
-      // Read after the new cycle exists, so this close's own pay date counts.
-      const schedule = await getPaySchedule(tx, userId);
       const previousSavingsGoals = await tx.cycleBudgetGoal.findMany({
         where: { cycleId: closed.id, expenseCategory: { recurring: true, type: "SAVINGS" } },
         include: { expenseCategory: true },
@@ -1005,7 +989,7 @@ export async function closeCycleAndStartNext(
 
       for (const goal of previousSavingsGoals) {
         const rule = { hasFixedDate: goal.expenseCategory.frequency === "MONTHLY", dueDay: goal.expenseCategory.dueDay };
-        if (!shouldCarryForwardToCycle(rule, created.periodStart, user.budgetFrequency, schedule)) continue;
+        if (!shouldCarryForwardToCycle(rule, created.periodStart, user.budgetFrequency)) continue;
 
         // upsert, not create: makes this idempotent against a retry of this
         // transaction, so a rule can never end up with two CycleBudgetGoal

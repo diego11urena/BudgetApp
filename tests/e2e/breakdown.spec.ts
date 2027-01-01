@@ -28,9 +28,7 @@ test.describe("Breakdown", () => {
 
     // Real pacing, not the "Day X of Y · $XXX" placeholders this shipped with.
     const banner = page.locator(".breakdown-banner");
-    // A first cycle has no exact payday yet, so no cycle length: "Day 1", not "Day 1 of 15".
-    await expect(banner).toContainText(/Day \d+ ·/);
-    await expect(banner).not.toContainText(/Day \d+ of/);
+    await expect(banner).toContainText(/Day \d+ of \d+/);
     await expect(banner).toContainText("$165");
     await expect(banner).not.toContainText("XXX");
 

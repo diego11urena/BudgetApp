@@ -66,11 +66,9 @@ export function formatFriendlyDate(date: Date, locale: LocaleValue = "en"): stri
  * no year (unlike formatFriendlyDate: a 2-week range is always read in the
  * context of "this/last quincena," so the year would just be noise).
  */
-export function formatCycleRangeLabel(start: Date, end: Date | null, locale: LocaleValue = "en"): string {
+export function formatCycleRangeLabel(start: Date, end: Date, locale: LocaleValue = "en"): string {
   const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "America/Panama" };
   const tag = intlLocale(locale);
-  // No end yet (payday not known): open-ended, "Jan 8 –".
-  if (!end) return `${start.toLocaleDateString(tag, opts)} –`;
   return `${start.toLocaleDateString(tag, opts)} – ${end.toLocaleDateString(tag, opts)}`;
 }
 

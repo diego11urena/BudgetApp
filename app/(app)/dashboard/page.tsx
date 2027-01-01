@@ -17,10 +17,9 @@ import { getInsightMemory } from "@/lib/insight-memory";
 import { getRecurringExpenseOptions, getRecurringExpensesForCycle, summarizeRecurringExpenses } from "@/lib/recurring-expenses";
 import { getGoalsWithProgress } from "@/lib/goals";
 import { getNeedsAttentionTransactions } from "@/lib/needs-attention";
-import { addDays, formatCycleLabel, nowInPanama } from "@/lib/pay-date";
+import { addDays, formatCycleLabel } from "@/lib/pay-date";
 import { formatCycleRangeLabel, formatMonthLabel, formatShortDate } from "@/lib/format";
-import { cyclePace, cycleTimeline } from "@/lib/payday-schedule";
-import { getUserPaySchedule } from "@/lib/pay-schedule";
+import { computeCyclePace } from "@/lib/quincena-pace";
 import Link from "next/link";
 import { Header } from "./_components/Header";
 import { HeroCard } from "./_components/HeroCard";
@@ -79,7 +78,6 @@ export default async function DashboardPage({
     payFrequency,
     activeIncomeSource,
     insightMemory,
-    schedule,
   ] = await Promise.all([
     getCycleFinancials(cycle.id),
     getAdjacentCycles(userId, cycle),
@@ -96,7 +94,6 @@ export default async function DashboardPage({
     getUserPayFrequency(userId),
     getActiveIncomeSource(prisma, userId),
     getInsightMemory(userId),
-    getUserPaySchedule(userId),
   ]);
 
   // Exclusive neighbor boundary -> inclusive HTML date-input min, same
@@ -112,17 +109,20 @@ export default async function DashboardPage({
 
   const recurringExpensesSummary = summarizeRecurringExpenses(recurringExpenseCategories);
 
-  // The one source of this cycle's dates (lib/payday-schedule.ts): the
-  // learned next payday, an estimate, or -- first cycle -- neither.
-  const timeline = cycleTimeline(cycle, budgetFrequency, schedule, nowInPanama());
-  // "ended" once the expected payday has come without the user tapping
-  // "I just got paid" -- the banner asks, it never closes the cycle itself.
-  const pace = cyclePace(timeline, {
+  // "ended" once the calendar-derived quincena end has passed without the
+  // user closing it yet -- getOrCreateDraftCycle keeps a cycle open
+  // indefinitely otherwise, silently going stale (fix-list batch 11.5,
+  // decision 2). amountLeft/totalExpenses only affect perDay/isOverPace
+  // here, neither of which this banner reads -- passed through anyway
+  // since they're already in hand and computeQuincenaPace requires them.
+  const pace = computeCyclePace({
+    periodStart: cycle.periodStart,
+    periodEnd: cycle.periodEnd,
     now: new Date(),
     amountLeft: financials.amountLeft,
     totalExpenses: financials.totalExpenses,
+    frequency: budgetFrequency,
   });
-  const dateRangeLabel = formatCycleRangeLabel(cycle.periodStart, timeline.hasExactEnd ? timeline.end : null, locale);
 
   // How many paychecks this cycle expects, and whether they are all in.
   // Only a MONTHLY budget paired with twice-monthly pay ever expects two;
@@ -148,8 +148,7 @@ export default async function DashboardPage({
     needsCategoryCount: needsAttentionTransactions.filter((tx) => tx.needsCategory).length,
     recurringExpenseNames: recurringOptions.map((o) => o.name),
     lastClosedCycleId: closedCycles[0]?.id,
-    timeline,
-    schedule,
+    cycle: { periodStart: cycle.periodStart, periodEnd: cycle.periodEnd },
     recurringExpenseCategories,
     goals,
     budgetFrequency,
@@ -173,7 +172,7 @@ export default async function DashboardPage({
         currentPayDate={formatCycleLabel(cycle.periodStart)}
         cycleId={cycle.id}
         previousBoundDate={previousBoundDate}
-        dateRangeLabel={dateRangeLabel}
+        dateRangeLabel={formatCycleRangeLabel(cycle.periodStart, pace.cycleEnd, locale)}
         budgetFrequency={budgetFrequency}
       />
 
@@ -215,9 +214,10 @@ export default async function DashboardPage({
           month" button HeroCardActions' link variant already renders for
           a MONTHLY account. */}
       <PaydayOverdueBanner
-        expectedPayday={timeline.kind === "known" ? timeline.nextPayday : null}
+        cycleEndDate={pace.cycleEnd}
         cycleStartDate={formatCycleLabel(cycle.periodStart)}
-        isOverdue={(timeline.kind === "known" || timeline.kind === "estimated") && pace.phase === "ended"}
+        isOverdue={budgetFrequency !== "MONTHLY" && pace.phase === "ended"}
+        budgetFrequency={budgetFrequency}
       />
 
       {/* A brand-new account otherwise has three half-empty cards below
@@ -235,7 +235,8 @@ export default async function DashboardPage({
       <div className="dashboard-section dashboard-section--plain">
         <HeroCard
           amountLeft={financials.amountLeft}
-          timeline={timeline}
+          periodStart={cycle.periodStart}
+          periodEnd={cycle.periodEnd}
           totalExpenses={financials.totalExpenses}
           pendingRecurring={recurringExpensesSummary.pendingAmount}
           budgetFrequency={budgetFrequency}
@@ -246,7 +247,7 @@ export default async function DashboardPage({
           usualPaycheck={usualPaycheck}
           extraIncome={financials.extraIncome}
           totalSavings={financials.totalSavings}
-          dateRangeLabel={dateRangeLabel}
+          dateRangeLabel={formatCycleRangeLabel(cycle.periodStart, pace.cycleEnd, locale)}
           secondPaycheckInDays={secondPaycheckInDays}
           periodName={periodName}
         />

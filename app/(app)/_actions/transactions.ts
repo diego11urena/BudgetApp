@@ -1,6 +1,5 @@
 "use server";
 
-import { getUserPaySchedule } from "@/lib/pay-schedule";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -753,6 +752,6 @@ export const resolveCycleForDateAction = withActionErrorHandling(async function 
   const cycle = await findCycleForDatePreferring(userId, date, preferredCycleId);
   if (!cycle) return null;
 
-  const [budgetFrequency, schedule] = await Promise.all([getUserBudgetFrequency(userId), getUserPaySchedule(userId)]);
-  return { cycleId: cycle.id, label: cycle.label, rangeText: formatCycleRangeText(cycle, {}, budgetFrequency, schedule) };
+  const budgetFrequency = await getUserBudgetFrequency(userId);
+  return { cycleId: cycle.id, label: cycle.label, rangeText: formatCycleRangeText(cycle, {}, budgetFrequency) };
 });

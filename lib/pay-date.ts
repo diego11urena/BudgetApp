@@ -106,7 +106,7 @@ export function startOfDay(date: Date): Date {
   return panamaMidnight(year, month, day);
 }
 
-/** The dueDay's occurrence in a given month, clamped to that month's last day -- a bill dated the 31st lands on Sep 30 or Feb 28, never skipped. Same clamp as dueDayInWindow in lib/payday-schedule.ts. */
+/** The dueDay's occurrence in a given month, clamped to that month's last day -- a bill dated the 31st lands on Sep 30 or Feb 28, never skipped. Same clamp as dueDayFallsWithinCycle. */
 function clampedDueDate(year: number, month: number, dueDay: number): Date {
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return panamaMidnight(year, month, Math.min(dueDay, lastDay));
