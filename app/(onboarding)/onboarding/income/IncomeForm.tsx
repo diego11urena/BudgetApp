@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { saveIncomeAction, type IncomeFormState } from "./actions";
 import { CurrencyInput } from "@/app/(app)/_components/CurrencyInput";
 import { MoneyField } from "@/app/(app)/_components/MoneyField";
@@ -42,13 +42,22 @@ export function IncomeForm({ initial }: { initial?: IncomeFormInitial }) {
   // the instant someone taps "Monthly," before they've saved anything.
   const vocab = t.periodVocab[budgetFrequency === "MONTHLY" ? "monthly" : "quincenal"];
 
-  // Cents-style typing stays; a typed "1200" is $12.00, so a small amount
-  // gets a second look, and a negative one is refused before submitting.
+  // Cents-style typing stays; a typed "1200" is $12.00, so Continue stops
+  // once on an amount under $100 to ask, and a negative one is refused.
   const [amount, setAmount] = useState(initial?.netPayAmount ?? "");
   const isNegative = amount.startsWith("-");
   const cents = decimalStringToCents(amount);
   const looksSmall = !isNegative && cents > 0 && cents < 100_00;
   const error = isNegative ? t.validations.amountNegative : state?.error;
+  const [askingSmall, setAskingSmall] = useState(false);
+  // The amount the user said "Yes" to -- a ref, so the submit it triggers sees it right away.
+  const confirmedSmall = useRef<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  function handleAmountChange(value: string) {
+    setAmount(value);
+    setAskingSmall(false); // a new amount gets its own question
+  }
 
   function handlePayFrequencyChange(value: IncomeFrequency) {
     setPayFrequency(value);
@@ -57,9 +66,15 @@ export function IncomeForm({ initial }: { initial?: IncomeFormInitial }) {
 
   return (
     <form
+      ref={formRef}
       action={formAction}
       onSubmit={(e) => {
-        if (isNegative) e.preventDefault();
+        if (isNegative) {
+          e.preventDefault();
+        } else if (looksSmall && confirmedSmall.current !== amount) {
+          e.preventDefault();
+          setAskingSmall(true);
+        }
       }}
     >
       <div className="field onboarding-income-field">
@@ -69,17 +84,12 @@ export function IncomeForm({ initial }: { initial?: IncomeFormInitial }) {
             id="netPayAmount"
             name="netPayAmount"
             defaultValue={initial?.netPayAmount}
-            onValueChange={setAmount}
+            onValueChange={handleAmountChange}
             required
             invalid={!!error}
             describedBy={error ? "income-amount-error" : undefined}
           />
         </MoneyField>
-        {looksSmall && (
-          <span className="field-hint" role="status">
-            {t.onboarding.income.smallAmountCheck(`$${centsToDisplay(cents)}`)}
-          </span>
-        )}
         <span className="field-hint">{t.onboarding.income.typingHint}</span>
         <span className="field-hint">{t.onboarding.income.hint(vocab)}</span>
       </div>
@@ -135,11 +145,42 @@ export function IncomeForm({ initial }: { initial?: IncomeFormInitial }) {
         </p>
       )}
 
-      <div className="form-actions form-actions--stacked">
-        <button type="submit" className="button" disabled={pending}>
-          {pending ? t.onboarding.income.saving : t.onboarding.income.continue}
-        </button>
-      </div>
+      {askingSmall && looksSmall ? (
+        <div className="form-actions form-actions--stacked" role="group" aria-labelledby="income-small-check">
+          <p id="income-small-check" className="field-hint" role="status">
+            {t.onboarding.income.smallAmountCheck(`$${centsToDisplay(cents)}`)}
+          </p>
+          <button
+            type="button"
+            className="button"
+            disabled={pending}
+            onClick={() => {
+              confirmedSmall.current = amount;
+              setAskingSmall(false);
+              formRef.current?.requestSubmit();
+            }}
+          >
+            {t.onboarding.income.smallAmountYes}
+          </button>
+          <button
+            type="button"
+            className="button button--secondary"
+            disabled={pending}
+            onClick={() => {
+              setAskingSmall(false);
+              document.getElementById("netPayAmount")?.focus();
+            }}
+          >
+            {t.onboarding.income.smallAmountFix}
+          </button>
+        </div>
+      ) : (
+        <div className="form-actions form-actions--stacked">
+          <button type="submit" className="button" disabled={pending}>
+            {pending ? t.onboarding.income.saving : t.onboarding.income.continue}
+          </button>
+        </div>
+      )}
     </form>
   );
 }

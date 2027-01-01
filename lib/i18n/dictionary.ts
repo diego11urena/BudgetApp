@@ -143,6 +143,9 @@ export type Dictionary = {
       typingHint: string;
       /** Net pay under $100 is usually a missed "00": "Is $12.00 right?" */
       smallAmountCheck: (amount: string) => string;
+      smallAmountYes: string;
+      /** Returns to the amount field. */
+      smallAmountFix: string;
       metaTitle: string;
       kicker: string;
       question: string;

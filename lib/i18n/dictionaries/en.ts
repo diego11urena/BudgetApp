@@ -134,6 +134,8 @@ export const en: Dictionary = {
     income: {
       typingHint: "Type the cents too: 120000 is $1,200.00.",
       smallAmountCheck: (amount) => `Is ${amount} right?`,
+      smallAmountYes: "Yes, continue",
+      smallAmountFix: "Fix it",
       metaTitle: "Income",
       kicker: "Income",
       question: "What's your income?",
