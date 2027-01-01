@@ -139,6 +139,10 @@ export type Dictionary = {
     error: { title: string; body: string; retry: string };
     complete: { metaTitle: string; title: string; redirecting: (vocab: PeriodVocab) => string };
     income: {
+      /** Cents-style typing, explained: the last two digits are cents. */
+      typingHint: string;
+      /** Net pay under $100 is usually a missed "00": "Is $12.00 right?" */
+      smallAmountCheck: (amount: string) => string;
       metaTitle: string;
       kicker: string;
       question: string;
@@ -1002,6 +1006,7 @@ export type Dictionary = {
   validations: {
     invalidAmount: string;
     amountNotPositive: string;
+    amountNegative: string;
     giveItAName: string;
     amountTooLarge: string;
     dueDayRequiredForMonthly: string;

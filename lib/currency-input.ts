@@ -60,3 +60,44 @@ export function applyCurrencyKey(
   const base = replace || !cents ? "" : String(cents);
   return Number(digitsFromRawInput(base + digits));
 }
+
+/**
+ * What's being typed, plus its sign. Cents-style typing is unchanged; a
+ * minus sign is kept (and refused by validation) rather than silently
+ * dropped -- typing "-50" used to land as $0.50.
+ */
+export interface CurrencyEntry {
+  cents: number | null;
+  negative: boolean;
+}
+
+/** applyCurrencyKey, tracking a typed minus sign. Clearing the amount, or starting a fresh one after a tap, drops the sign. */
+export function applyCurrencyEntryKey(
+  entry: CurrencyEntry,
+  typed: string | null,
+  replace: boolean,
+  allowEmpty: boolean,
+): CurrencyEntry {
+  // A minus right after a tap starts a fresh (negative) amount, like a digit would.
+  if (replace && typed !== null && typed.includes("-")) {
+    const digits = digitsFromRawInput(typed);
+    return { cents: digits ? Number(digits) : allowEmpty ? null : 0, negative: true };
+  }
+  const cents = applyCurrencyKey(entry.cents, typed, replace, allowEmpty);
+  const keepsSign = entry.negative && !replace;
+  const negative =
+    typed === null ? keepsSign && cents !== null && cents !== 0 : typed.includes("-") || keepsSign;
+  return { cents, negative };
+}
+
+/** The clean decimal string to submit: "12.00", "-0.50", or "" when blank. */
+export function currencyEntryValue(entry: CurrencyEntry): string {
+  if (entry.cents === null) return "";
+  return `${entry.negative ? "-" : ""}${centsToDecimalString(entry.cents)}`;
+}
+
+/** What the field shows: "1,250.50", "-0.50", "-" (a sign typed before any digit), or "". */
+export function currencyEntryDisplay(entry: CurrencyEntry): string {
+  const sign = entry.negative ? "-" : "";
+  return entry.cents === null ? sign : `${sign}${centsToDisplay(entry.cents)}`;
+}

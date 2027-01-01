@@ -131,6 +131,8 @@ export const es: Dictionary = {
       redirecting: (vocab) => `Llevándote a tu panel para ${vocab.thisPeriod}.`,
     },
     income: {
+      typingHint: "Escribe también los centavos: 120000 es $1,200.00.",
+      smallAmountCheck: (amount) => `¿${amount} es correcto?`,
       metaTitle: "Ingresos",
       kicker: "Ingresos",
       question: "¿Cuál es tu ingreso?",
@@ -944,6 +946,7 @@ export const es: Dictionary = {
   validations: {
     invalidAmount: "Ingresa un monto válido (ej. 1234.56)",
     amountNotPositive: "El monto debe ser mayor a $0",
+    amountNegative: "El monto no puede ser negativo",
     giveItAName: "Ponle un nombre",
     amountTooLarge: "El monto es demasiado grande",
     dueDayRequiredForMonthly: "Elige un día de vencimiento para una cuenta mensual",

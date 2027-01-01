@@ -7,6 +7,7 @@ import { MoneyField } from "@/app/(app)/_components/MoneyField";
 import { useT } from "@/app/_components/LocaleProvider";
 import type { BudgetFrequency } from "@/lib/quincena-pace";
 import type { IncomeFrequency } from "@/app/generated/prisma/client";
+import { centsToDisplay, decimalStringToCents } from "@/lib/currency-input";
 
 const initialState: IncomeFormState = undefined;
 
@@ -41,25 +42,45 @@ export function IncomeForm({ initial }: { initial?: IncomeFormInitial }) {
   // the instant someone taps "Monthly," before they've saved anything.
   const vocab = t.periodVocab[budgetFrequency === "MONTHLY" ? "monthly" : "quincenal"];
 
+  // Cents-style typing stays; a typed "1200" is $12.00, so a small amount
+  // gets a second look, and a negative one is refused before submitting.
+  const [amount, setAmount] = useState(initial?.netPayAmount ?? "");
+  const isNegative = amount.startsWith("-");
+  const cents = decimalStringToCents(amount);
+  const looksSmall = !isNegative && cents > 0 && cents < 100_00;
+  const error = isNegative ? t.validations.amountNegative : state?.error;
+
   function handlePayFrequencyChange(value: IncomeFrequency) {
     setPayFrequency(value);
     if (value === "MONTHLY") setBudgetFrequency("MONTHLY");
   }
 
   return (
-    <form action={formAction}>
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        if (isNegative) e.preventDefault();
+      }}
+    >
       <div className="field onboarding-income-field">
         <label htmlFor="netPayAmount">{t.onboarding.income.label(vocab)}</label>
-        <MoneyField size="lg" className={state?.error ? "is-invalid" : ""}>
+        <MoneyField size="lg" className={error ? "is-invalid" : ""}>
           <CurrencyInput
             id="netPayAmount"
             name="netPayAmount"
             defaultValue={initial?.netPayAmount}
+            onValueChange={setAmount}
             required
-            invalid={!!state?.error}
-            describedBy={state?.error ? "income-amount-error" : undefined}
+            invalid={!!error}
+            describedBy={error ? "income-amount-error" : undefined}
           />
         </MoneyField>
+        {looksSmall && (
+          <span className="field-hint" role="status">
+            {t.onboarding.income.smallAmountCheck(`$${centsToDisplay(cents)}`)}
+          </span>
+        )}
+        <span className="field-hint">{t.onboarding.income.typingHint}</span>
         <span className="field-hint">{t.onboarding.income.hint(vocab)}</span>
       </div>
 
@@ -108,9 +129,9 @@ export function IncomeForm({ initial }: { initial?: IncomeFormInitial }) {
         </div>
       )}
 
-      {state?.error && (
+      {error && (
         <p id="income-amount-error" className="error-text" role="alert">
-          {state.error}
+          {error}
         </p>
       )}
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decimalString } from "./shared";
+import { AMOUNT_NEGATIVE_MESSAGE, decimalString } from "./shared";
 
 describe("decimalString", () => {
   it("accepts a plain amount", () => {
@@ -21,6 +21,12 @@ describe("decimalString", () => {
 
   it("rejects negative amounts", () => {
     expect(decimalString.safeParse("-5").success).toBe(false);
+  });
+
+  it("says why a negative amount is refused", () => {
+    const result = decimalString.safeParse("-0.50");
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe(AMOUNT_NEGATIVE_MESSAGE);
   });
 
   it("rejects more than 10 integer digits (would overflow Decimal(12,2))", () => {

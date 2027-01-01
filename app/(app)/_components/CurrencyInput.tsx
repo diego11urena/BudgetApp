@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  applyCurrencyKey,
-  centsToDecimalString,
-  centsToDisplay,
+  applyCurrencyEntryKey,
+  currencyEntryDisplay,
+  currencyEntryValue,
   decimalStringToCents,
   digitsFromRawInput,
+  type CurrencyEntry,
 } from "@/lib/currency-input";
 
 /**
@@ -69,17 +70,19 @@ export function CurrencyInput({
   /** For a field with no visible <label> (e.g. onboarding's inline add row). */
   ariaLabel?: string;
 }) {
-  const [cents, setCents] = useState<number | null>(() => {
-    if (!defaultValue || !defaultValue.trim()) return allowEmpty ? null : 0;
-    return decimalStringToCents(defaultValue);
+  // A typed minus sign is kept (validation then refuses it) rather than
+  // silently dropped, so "-50" never turns into $0.50.
+  const [entry, setEntry] = useState<CurrencyEntry>(() => {
+    if (!defaultValue || !defaultValue.trim()) return { cents: allowEmpty ? null : 0, negative: false };
+    return { cents: decimalStringToCents(defaultValue), negative: false };
   });
   const inputRef = useRef<HTMLInputElement>(null);
   // Mirrors for the native beforeinput listener below, which is attached
   // once and would otherwise see stale props/state.
-  const centsRef = useRef(cents);
+  const entryRef = useRef(entry);
   const onValueChangeRef = useRef(onValueChange);
   useEffect(() => {
-    centsRef.current = cents;
+    entryRef.current = entry;
     onValueChangeRef.current = onValueChange;
   });
   // True from a focus or tap until the next keystroke: that keystroke
@@ -87,8 +90,8 @@ export function CurrencyInput({
   // selection, which a tap can collapse to a caret mid-value.
   const replaceNext = useRef(false);
 
-  const display = cents === null ? "" : centsToDisplay(cents);
-  const decimalValue = cents === null ? "" : centsToDecimalString(cents);
+  const display = currencyEntryDisplay(entry);
+  const decimalValue = currencyEntryValue(entry);
 
   // Keeps the caret pinned to the end after every render -- without this,
   // a controlled value that grows/shrinks by more than the browser expects
@@ -101,7 +104,7 @@ export function CurrencyInput({
     }
   }, [display]);
 
-  // Typing and deleting are applied to `cents` directly and the DOM edit is
+  // Typing and deleting are applied to the amount directly and the DOM edit is
   // cancelled, so where the caret happens to be never matters. A digit
   // landing mid-value used to be re-parsed as part of the number (tapping
   // "1,000.00" then typing 1-2-0-0-0-0 gave $1,001,000,200.00 in CI).
@@ -113,11 +116,11 @@ export function CurrencyInput({
       if (!isInsert && !e.inputType.startsWith("delete")) return; // undo etc.: let onChange reparse
       e.preventDefault();
       const typed = isInsert ? (e.data ?? e.dataTransfer?.getData("text") ?? "") : null;
-      const next = applyCurrencyKey(centsRef.current, typed, replaceNext.current, allowEmpty);
+      const next = applyCurrencyEntryKey(entryRef.current, typed, replaceNext.current, allowEmpty);
       replaceNext.current = false;
-      centsRef.current = next; // a fast next keystroke may arrive before the effect re-syncs
-      setCents(next);
-      onValueChangeRef.current?.(next === null ? "" : centsToDecimalString(next));
+      entryRef.current = next; // a fast next keystroke may arrive before the effect re-syncs
+      setEntry(next);
+      onValueChangeRef.current?.(currencyEntryValue(next));
     }
     el.addEventListener("beforeinput", onBeforeInput);
     return () => el.removeEventListener("beforeinput", onBeforeInput);
@@ -125,9 +128,12 @@ export function CurrencyInput({
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
     const digits = digitsFromRawInput(e.target.value);
-    const newCents = digits === "" ? (allowEmpty ? null : 0) : Number(digits);
-    setCents(newCents);
-    onValueChange?.(newCents === null ? "" : centsToDecimalString(newCents));
+    const next: CurrencyEntry = {
+      cents: digits === "" ? (allowEmpty ? null : 0) : Number(digits),
+      negative: digits !== "" && e.target.value.includes("-"),
+    };
+    setEntry(next);
+    onValueChange?.(currencyEntryValue(next));
   }
 
   return (
