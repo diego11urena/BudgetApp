@@ -9,7 +9,6 @@ import { RemoveGoalButton } from "./RemoveGoalButton";
 import { EditGoalSheet, type EditableGoal } from "./EditGoalSheet";
 import { useSheet } from "../../_components/useSheet";
 import type { GoalWithProgress } from "@/lib/goals";
-import type { PaySchedule } from "@/lib/payday-schedule";
 import { useT, useBudgetFrequency, useLocale, useVocab } from "@/app/_components/LocaleProvider";
 
 /**
@@ -21,21 +20,13 @@ import { useT, useBudgetFrequency, useLocale, useVocab } from "@/app/_components
  * GoalsSection's map) because each row needs its own useSheet() call, and
  * hooks can't live inside a loop.
  */
-export function GoalRow({
-  goal,
-  categoryNames,
-  schedule,
-}: {
-  goal: GoalWithProgress;
-  categoryNames: string[];
-  schedule: PaySchedule | null;
-}) {
+export function GoalRow({ goal, categoryNames }: { goal: GoalWithProgress; categoryNames: string[] }) {
   const t = useT();
   const locale = useLocale();
   const vocab = useVocab();
   const budgetFrequency = useBudgetFrequency();
   const editSheet = useSheet();
-  const projection = computeGoalProjection({ ...goal, frequency: budgetFrequency, schedule });
+  const projection = computeGoalProjection({ ...goal, frequency: budgetFrequency });
   const editable: EditableGoal = {
     categoryId: goal.categoryId,
     name: goal.name,

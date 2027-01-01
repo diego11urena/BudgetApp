@@ -56,7 +56,7 @@ export function quincenaEnd(periodStart: Date): Date {
   return addDays(periodStart, quincenaLengthDays(periodStart) - 1);
 }
 
-/** The day after quincenaEnd — used to walk forward through consecutive real quincenas (see lib/paycheck-schedule.ts). */
+/** The day after quincenaEnd — used to walk forward through consecutive real quincenas (see lib/goal-projection.ts). */
 export function nextQuincenaStart(periodStart: Date): Date {
   return addDays(quincenaEnd(periodStart), 1);
 }
@@ -81,6 +81,65 @@ export function monthEnd(periodStart: Date): Date {
   return addDays(nextOccurrence, -1);
 }
 
+/** A monthly cycle's real length in days — derived from monthEnd, mirroring how quincenaEnd is derived FROM quincenaLengthDays (the reverse direction), since walking the calendar month-by-month is the more natural way to land on a correct end date here, including the 29th–31st clamping case. */
+export function monthLengthDays(periodStart: Date): number {
+  return calendarDaysBetween(periodStart, monthEnd(periodStart)) + 1;
+}
+
+/**
+ * The one place every caller should go through instead of calling
+ * quincenaEnd/monthEnd directly — dispatches on the account's own
+ * budgetFrequency so cycle-boundary/pace/carry-forward logic never has to
+ * branch on cadence itself, just call these.
+ */
+export function cycleEnd(periodStart: Date, frequency: BudgetFrequency): Date {
+  return frequency === "MONTHLY" ? monthEnd(periodStart) : quincenaEnd(periodStart);
+}
+
+export function cycleLengthDays(periodStart: Date, frequency: BudgetFrequency): number {
+  return frequency === "MONTHLY" ? monthLengthDays(periodStart) : quincenaLengthDays(periodStart);
+}
+
+/** The day after cycleEnd — used to walk forward through consecutive real cycles (see lib/goal-projection.ts). Generalizes nextQuincenaStart to either cadence. */
+export function nextCycleStart(periodStart: Date, frequency: BudgetFrequency): Date {
+  return addDays(cycleEnd(periodStart, frequency), 1);
+}
+
+/**
+ * Whether a given day-of-month (a recurring expense's dueDay) has an
+ * occurrence falling within [periodStart, cycleEnd(periodStart, frequency)]
+ * (inclusive both ends). Checks the day's occurrence in periodStart's own
+ * month and the following month -- the only two months a cycle of at most
+ * ~31 days can ever span -- clamping each to that month's real last day the
+ * same way monthEnd does (so a dueDay of 31 still matches a 30-day month's
+ * last day instead of never matching).
+ *
+ * Replaces the old "which half of the month" bucket comparison
+ * (quincenaForDay(dueDay) === quincenaForDay(newCycle's day)), which only
+ * ever worked because a quincena cycle happens to roughly line up with the
+ * calendar's 1-15/16-31 halves. This checks real date containment instead:
+ * for a QUINCENAL cycle (~15 days) a given day-of-month still falls inside
+ * exactly one of the month's two cycles, reproducing the old behavior
+ * exactly; for a MONTHLY cycle (spanning the whole month) every day 1-31
+ * falls inside it, so a dated recurring expense now correctly counts in
+ * every cycle -- the only sane behavior once a cycle IS the month.
+ */
+export function dueDayFallsWithinCycle(dueDay: number, periodStart: Date, frequency: BudgetFrequency): boolean {
+  const rangeStart = startOfDay(periodStart).getTime();
+  const rangeEnd = startOfDay(cycleEnd(periodStart, frequency)).getTime();
+
+  const { year, month } = panamaDateParts(periodStart);
+  const nextMonth1 = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+
+  const occurrences = [
+    panamaMidnight(year, month, Math.min(dueDay, daysInMonth(year, month - 1))),
+    panamaMidnight(nextYear, nextMonth1, Math.min(dueDay, daysInMonth(nextYear, nextMonth1 - 1))),
+  ];
+
+  return occurrences.some((d) => d.getTime() >= rangeStart && d.getTime() <= rangeEnd);
+}
+
 /**
  * Where a quincena's pace actually stands right now — "running" for any
  * day with more than one left, "last-day" for exactly one day left (a
@@ -101,7 +160,7 @@ export interface QuincenaPace {
   phase: PacePhase;
   /** Derived from phase (phase === "last-day") -- kept alongside phase for existing callers rather than removed, since "phase" alone is the more precise signal (it also distinguishes the "ended" case this boolean used to fold into "last day" too). */
   isLastDay: boolean;
-  /** The resolved end-of-cycle date this pace was computed against (the periodEnd passed in) -- surfaced so callers needing to *display* that date (e.g. "Quincena ended {date}") don't have to re-derive it themselves. */
+  /** The resolved end-of-cycle date this pace was computed against (periodEnd if provided, else the calendar-derived quincenaEnd) -- surfaced so callers needing to *display* that date (e.g. "Quincena ended {date}") don't have to re-derive it themselves. */
   cycleEnd: Date;
   /** True when actual average daily spend so far is outpacing the sustainable per-day rate. */
   isOverPace: boolean;
@@ -110,18 +169,26 @@ export interface QuincenaPace {
 }
 
 /**
- * Pace against a cycle's inclusive last day. Callers go through
- * lib/payday-schedule.ts's cyclePace, which passes the end from
- * cycleTimeline -- the one place that decides a cycle's dates.
+ * A cycle's periodEnd is only ever set once it's closed (see
+ * lib/cycles.ts) -- for any still-open cycle it's null, and the nominal
+ * end is derived from the calendar instead (quincenaEnd). Preferring
+ * periodEnd when present (rather than always deriving from the calendar)
+ * matters once a payday has been edited: formatCycleRangeText and
+ * insights.ts already prefer periodEnd the same way, and without this,
+ * editing a pay date would make Home's own "N days remaining" disagree
+ * with the date range the header shows for the very same cycle.
  */
 export function computeCyclePace(input: {
   periodStart: Date;
-  periodEnd: Date;
+  periodEnd?: Date | null;
   now: Date;
   amountLeft: number;
   totalExpenses: number;
+  frequency: BudgetFrequency;
 }): QuincenaPace {
-  const { periodStart, periodEnd: resolvedCycleEnd, now, amountLeft, totalExpenses } = input;
+  const { periodStart, periodEnd, now, amountLeft, totalExpenses, frequency } = input;
+
+  const resolvedCycleEnd = periodEnd ?? cycleEnd(periodStart, frequency);
 
   const daysRemaining = Math.max(calendarDaysBetween(now, resolvedCycleEnd) + 1, 0);
   const perDay = amountLeft / Math.max(daysRemaining, 1);
@@ -132,7 +199,10 @@ export function computeCyclePace(input: {
 
   const phase: PacePhase = daysRemaining === 0 ? "ended" : daysRemaining === 1 ? "last-day" : "running";
 
-  // Derived from the same end as daysRemaining, so the two never disagree.
+  // Derived from the SAME resolvedCycleEnd used above (rather than a fresh
+  // quincenaLengthDays(periodStart) call) so this stays consistent once a
+  // payday edit gives a cycle a real periodEnd that diverges from the
+  // calendar formula -- see cycleEnd/daysRemaining's own doc comment.
   const totalDays = calendarDaysBetween(periodStart, resolvedCycleEnd) + 1;
   const elapsedFraction = Math.min(elapsedDays / totalDays, 1);
 

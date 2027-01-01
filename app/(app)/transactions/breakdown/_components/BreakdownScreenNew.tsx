@@ -22,8 +22,7 @@ interface BreakdownScreenNewProps {
   spent: number;
   projected: number;
   dayIndex: number;
-  /** Null when there's no exact payday -- then only "Day N" is shown. */
-  totalDays: number | null;
+  totalDays: number;
   comparisonAverage: number;
   /** How many OTHER closed cycles fed comparisonAverage -- 0 means there's no history to compare against yet, so the CLOSED banner falls back to a plain spent line. */
   comparisonCycleCount: number;

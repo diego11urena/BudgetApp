@@ -201,11 +201,6 @@ export const es: Dictionary = {
     heroSafeToSpend: "Disponible sin riesgo",
     heroAvailableSummary: (left, pendingRecurring) => `${left} disponible · ${pendingRecurring} en gastos recurrentes sin pagar`,
     heroDaysLeft: (n) => `${n} ${plural(n, "día restante", "días restantes")}`,
-    heroDayN: (n) => `Día ${n}`,
-    heroAboutDaysLeft: (n) => `Quedan unos ${n} ${plural(n, "día", "días")}`,
-    heroDaysUntilPayday: (n, date) => `${plural(n, "Falta", "Faltan")} ${n} ${plural(n, "día", "días")} para tu próximo pago, ${date}`,
-    heroDidYouGetPaid: "¿Ya te pagaron?",
-    paydayChangeLink: "¿No es así? Cámbialo",
     // "Terminó este mes" / "Terminó esta quincena" -- a verb plus
     // thisPeriod, which already carries its own article and gender, so
     // this needs no adjective agreement (unlike "Mes terminada").
@@ -252,8 +247,7 @@ export const es: Dictionary = {
     skip: "Omitir",
     noIncomeSource: "Aún no se encontró una fuente de ingresos — completa la configuración inicial primero.",
     quincenaNotFound: (vocab) => `${capitalize(vocab.noun)} no ${vocab.noun === "mes" ? "encontrado" : "encontrada"}`,
-    paydayExpected: (date) => `Tu pago se esperaba el ${date} — ¿ya te pagaron?`,
-    paydayExpectedApprox: "Ya casi es día de pago — ¿ya te pagaron?",
+    paydayOverdue: (vocab, date) => `Tu ${vocab.noun} terminó el ${date} — ¿ya te pagaron?`,
     statIncome: "Ingresos",
     statSpent: "Gastado",
     statSaved: "Ahorrado",
@@ -287,7 +281,7 @@ export const es: Dictionary = {
         `${n} ${plural(n, "transacción", "transacciones")} desde ese día ${plural(n, "pasará", "pasarán")} a ${vocab.noun === "mes" ? "tu nuevo mes" : "tu nueva quincena"}.`,
     },
     closeMonth: {
-      kicker: (dateRange, day, total) => `${dateRange} · Día ${day}${total === null ? "" : ` de ${total}`}`,
+      kicker: (dateRange, day, total) => `${dateRange} · Día ${day} de ${total}`,
       titleNamed: (periodName) => `¿Cerrar ${periodName}?`,
       missingPaycheck: "Tu segundo pago aún no está registrado.",
       missingPaycheckAction: "Registrarlo",
@@ -618,12 +612,6 @@ export const es: Dictionary = {
     language: "Idioma",
     budgetFrequency: "Frecuencia de presupuesto",
     payFrequency: "Frecuencia de pago",
-    paydays: "Días de pago",
-    paydaysAuto: "Aprender automáticamente",
-    paydaysPattern: (first, second) => (second === "last" ? `${first} y último día` : `${first} y ${second}`),
-    paydaysLearnedHint: (pattern) => `Aprendido de cuando tocas “Ya me pagaron”: ${pattern}.`,
-    paydaysLearningHint: "Se aprende de cuando tocas “Ya me pagaron”, después de un par de pagos.",
-    paydaysCorrectedHint: "Elegido por ti. Escoge “Aprender automáticamente” para volver.",
     devReset: {
       confirm:
         "Esto elimina permanentemente tu ciclo ACTUAL — cada transacción, ingreso, y meta de presupuesto/ahorro registrada en él — y te regresa al proceso de configuración inicial. Esto no se puede deshacer. ¿Continuar?",
@@ -757,11 +745,6 @@ export const es: Dictionary = {
     categoryDelta: (categoryName, amount) => `El gasto en ${categoryName} subió ${amount} respecto al ciclo anterior.`,
     overBudget: (amount, days) =>
       `Estás ${amount} sobre presupuesto este ciclo hasta ahora, con ${days} ${plural(days, "día restante", "días restantes")}.`,
-    overBudgetNoDays: (amount) => `Estás ${amount} sobre presupuesto este ciclo hasta ahora.`,
-    overBudgetApprox: (amount, days) =>
-      `Estás ${amount} sobre presupuesto este ciclo hasta ahora, con unos ${days} ${plural(days, "día restante", "días restantes")}.`,
-    runOutOfCashApprox: (days) =>
-      `A tu ritmo actual, se te acabará el efectivo en unos ${days} ${plural(days, "día", "días")}, antes de tu próximo pago.`,
     runOutOfCash: (date, days) =>
       `A tu ritmo actual, se te acabará el efectivo alrededor del ${date} — ${days} ${plural(days, "día", "días")} antes de tu próximo pago.`,
     onTrackPace: "Estás gastando a un ritmo sostenible para llegar a tu próximo pago.",
@@ -780,8 +763,6 @@ export const es: Dictionary = {
     streak: (cycles) => `${cycles} ciclos seguidos por debajo de tu gasto habitual.`,
     goalContributionBehind: (vocab, planned, actual, name, days) =>
       `Planeaste ${planned} para ${name} ${vocab.thisPeriod} — solo se ha registrado ${actual} hasta ahora, con ${days} ${plural(days, "día restante", "días restantes")}.`,
-    goalContributionBehindNoDays: (vocab, planned, actual, name) =>
-      `Planeaste ${planned} para ${name} ${vocab.thisPeriod} — solo se ha registrado ${actual} hasta ahora.`,
   },
 
   insightPrompts: {
@@ -877,11 +858,11 @@ export const es: Dictionary = {
     headingLive: (vocab, periodName) => capitalize(periodName),
     headingClosed: "A dónde fue",
     sublineDay: (day, total) => `Día ${day} de ${total}`,
-    sublineRangeDay: (dateRange, day, total) => `${dateRange} · Día ${day}${total === null ? "" : ` de ${total}`}`,
+    sublineRangeDay: (dateRange, day, total) => `${dateRange} · Día ${day} de ${total}`,
     liveHeadlinePrefix: "Has gastado",
     liveHeadlineOf: "de",
     bannerLive: (vocab, day, total, spent, projected) =>
-      `Día ${day}${total === null ? "" : ` de ${total}`} · ${spent} gastado · en camino a ${projected}`,
+      `Día ${day} de ${total} · ${spent} gastado · en camino a ${projected}`,
     bannerClosed: (spent, avg) =>
       `Mismo punto en el ciclo anterior: ${spent} vs tu ${avg} promedio`,
 

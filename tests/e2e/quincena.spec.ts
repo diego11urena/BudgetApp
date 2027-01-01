@@ -24,8 +24,9 @@ test.describe("closing a quincena", () => {
     // "Start next paycheck" takes them back to Home, in a fresh cycle with
     // the same recurring income carried forward and a full runway again.
     // Not asserting the exact day count -- a brand-new cycle starting
-    // *today* runs to the next learned payday (lib/payday-schedule.ts), so
-    // its length depends on the date.
+    // *today* is 13-16 days depending on where today falls in the calendar
+    // (see lib/quincena-pace.ts's quincenaLengthDays), by design, so
+    // hardcoding "15" would fail on whatever days it isn't 15.
     await page.click(".summary-cta-primary");
     await page.waitForURL(/\/dashboard/, { timeout: 60_000, waitUntil: "commit" });
     await expect(page.locator(".hero-value")).toHaveText("$1,000.00");

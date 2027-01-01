@@ -97,9 +97,8 @@ describe.skipIf(!process.env.DATABASE_URL)("closing a cycle with a past pay date
     const { internet, repair } = await seed();
     const { closedCycle, newCycle } = await closeCycleAndStartNext(userId, panama(2026, 10, 8));
 
-    const now = panama(2026, 10, 12);
     const billsIn = async (cycleId: string) =>
-      (await getRecurringExpensesForCycle(userId, cycleId, { computeSuggestions: false, now })).flatMap((c) => c.expenses);
+      (await getRecurringExpensesForCycle(userId, cycleId, { computeSuggestions: false })).flatMap((c) => c.expenses);
 
     const inNew = await billsIn(newCycle.id);
     expect(inNew.find((b) => b.id === internet.id)).toMatchObject({ actual: 40, status: "paid" });

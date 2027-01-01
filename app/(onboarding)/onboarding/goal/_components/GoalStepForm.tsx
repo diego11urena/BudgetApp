@@ -6,18 +6,11 @@ import { MoneyField } from "@/app/(app)/_components/MoneyField";
 import { emphasize } from "@/lib/emphasize-amounts";
 import { CategoryNameInput } from "@/app/(app)/_components/CategoryNameInput";
 import { computeGoalProjection } from "@/lib/goal-projection";
-import type { PaySchedule } from "@/lib/payday-schedule";
 import { formatCurrency, formatMonthYear, formatWholeDollars } from "@/lib/format";
 import { saveGoalStepAction, skipGoalStepAction, type GoalStepFormState } from "../actions";
 import { useT, useBudgetFrequency, useVocab, useLocale } from "@/app/_components/LocaleProvider";
 
-export function GoalStepForm({
-  savingsCategoryNames,
-  schedule,
-}: {
-  savingsCategoryNames: string[];
-  schedule: PaySchedule | null;
-}) {
+export function GoalStepForm({ savingsCategoryNames }: { savingsCategoryNames: string[] }) {
   const t = useT();
   const locale = useLocale();
   const vocab = useVocab();
@@ -37,7 +30,6 @@ export function GoalStepForm({
           lifetimeTargetAmount: Number(target),
           currentCycleRecurringAmount: Number(perQuincena),
           frequency: budgetFrequency,
-          schedule,
         })
       : null;
 
